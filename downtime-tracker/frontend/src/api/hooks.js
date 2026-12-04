@@ -42,6 +42,7 @@ export function useCreateDowntime() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["downtimes"] });
       qc.invalidateQueries({ queryKey: ["stats"] });
+      qc.invalidateQueries({ queryKey: ["analytics"] });
     },
   });
 }
@@ -54,6 +55,7 @@ export function useEndDowntime() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["downtimes"] });
       qc.invalidateQueries({ queryKey: ["stats"] });
+      qc.invalidateQueries({ queryKey: ["analytics"] });
     },
   });
 }
@@ -75,5 +77,50 @@ export function useUpdateUser() {
     mutationFn: ({ id, ...body }) =>
       api(`/users/${id}`, { method: "PATCH", body }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
+  });
+}
+
+export const useAnalytics = (params) =>
+  useQuery({
+    queryKey: ["analytics", params],
+    queryFn: () => api(`/analytics?${toQuery(params)}`),
+    placeholderData: keepPreviousData,
+  });
+
+export const useCatalog = () =>
+  useQuery({ queryKey: ["catalog"], queryFn: () => api("/catalog") });
+
+export function useCatalogMutations(type) {
+  const qc = useQueryClient();
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["catalog"] });
+    qc.invalidateQueries({ queryKey: ["reference"] }); // списки у формах
+  };
+
+  const create = useMutation({
+    mutationFn: (body) => api(`/catalog/${type}`, { method: "POST", body }),
+    onSuccess: refresh,
+  });
+  const update = useMutation({
+    mutationFn: ({ id, ...body }) =>
+      api(`/catalog/${type}/${id}`, { method: "PATCH", body }),
+    onSuccess: refresh,
+  });
+  const remove = useMutation({
+    mutationFn: (id) => api(`/catalog/${type}/${id}`, { method: "DELETE" }),
+    onSuccess: refresh,
+  });
+  return { create, update, remove };
+}
+
+export function useDeleteDowntime() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => api(`/downtimes/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["downtimes"] });
+      qc.invalidateQueries({ queryKey: ["stats"] });
+      qc.invalidateQueries({ queryKey: ["analytics"] });
+    },
   });
 }

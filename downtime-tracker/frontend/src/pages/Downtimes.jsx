@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useAuth } from "../auth/useAuth";
 import {
   useCreateDowntime,
+  useDeleteDowntime,
   useDowntimes,
   useEndDowntime,
   useReference,
@@ -11,6 +12,7 @@ import {
   formatDuration,
   periodToParams,
 } from "../utils/format";
+import Modal from "../components/Modal";
 import s from "./Page.module.css";
 
 const emptyFilters = {
@@ -114,13 +116,98 @@ function RegisterForm({ user, reference }) {
   );
 }
 
+function EndDialog({ downtime, pending, error, onCancel, onSubmit }) {
+  const [comment, setComment] = useState("");
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    onSubmit(comment.trim());
+  }
+
+  return (
+    <Modal title="Завершити простій" onClose={onCancel}>
+      <dl className={s.facts}>
+        <dt>Обладнання</dt>
+        <dd>
+          {downtime.equipmentName} · {downtime.lineName}
+        </dd>
+        <dt>Причина</dt>
+        <dd>{downtime.reasonName}</dd>
+        <dt>Початок</dt>
+        <dd>{formatDateTime(downtime.startedAt)}</dd>
+        <dt>Триває</dt>
+        <dd>{formatDuration(downtime.durationSeconds)}</dd>
+      </dl>
+
+      <form onSubmit={handleSubmit}>
+        <label className={s.field}>
+          Коментар
+          <textarea
+            className={s.textarea}
+            value={comment}
+            maxLength={1000}
+            placeholder="Що сталося і що було зроблено (необов'язково)"
+            onChange={(e) => setComment(e.target.value)}
+          />
+        </label>
+        <div className={s.counter}>{comment.length} / 1000</div>
+
+        {error && <p className={s.error}>{error.message}</p>}
+
+        <div className={s.dialogActions}>
+          <button
+            type="button"
+            className={s.buttonSecondary}
+            onClick={onCancel}
+          >
+            Скасувати
+          </button>
+          <button className={s.button} disabled={pending}>
+            {pending ? "Завершення…" : "Завершити простій"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function DeleteDialog({ downtime, pending, error, onCancel, onConfirm }) {
+  return (
+    <Modal title="Видалити простій?" tone="danger" onClose={onCancel}>
+      <p className={s.dialogText}>
+        «{downtime.equipmentName}» від {formatDateTime(downtime.startedAt)}. Дію
+        не можна скасувати.
+      </p>
+
+      {error && <p className={s.error}>{error.message}</p>}
+
+      <div className={s.dialogActions}>
+        <button type="button" className={s.buttonSecondary} onClick={onCancel}>
+          Скасувати
+        </button>
+        <button
+          type="button"
+          className={s.buttonDanger}
+          disabled={pending}
+          onClick={onConfirm}
+        >
+          {pending ? "Видалення…" : "Видалити"}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 export default function Downtimes() {
   const { user } = useAuth();
   const { data: reference } = useReference();
   const end = useEndDowntime();
+  const del = useDeleteDowntime();
 
   const [filters, setFilters] = useState(emptyFilters);
   const [page, setPage] = useState(1);
+  const [ending, setEnding] = useState(null);
+  const [deleting, setDeleting] = useState(null);
 
   const params = {
     lineId: filters.lineId,
@@ -142,13 +229,25 @@ export default function Downtimes() {
     setPage(1);
   }
 
-  function handleEnd(d) {
-    const comment = window.prompt(
-      `Завершити простій «${d.equipmentName}».\nКоментар (необов'язково):`,
-      "",
+  function openEnd(d) {
+    end.reset();
+    setEnding(d);
+  }
+
+  function submitEnd(comment) {
+    end.mutate(
+      { id: ending.id, comment: comment || undefined },
+      { onSuccess: () => setEnding(null) },
     );
-    if (comment === null) return; // натиснули «Скасувати»
-    end.mutate({ id: d.id, comment: comment.trim() || undefined });
+  }
+
+  function openDelete(d) {
+    del.reset();
+    setDeleting(d);
+  }
+
+  function submitDelete() {
+    del.mutate(deleting.id, { onSuccess: () => setDeleting(null) });
   }
 
   const canCreate = ["line_manager", "admin"].includes(user.role);
@@ -258,7 +357,6 @@ export default function Downtimes() {
       <div className={s.card}>
         {isLoading && <p>Завантаження…</p>}
         {isError && <p className={s.error}>{error.message}</p>}
-        {end.isError && <p className={s.error}>{end.error.message}</p>}
         {data && data.items.length === 0 && (
           <p className={s.muted}>Записів не знайдено.</p>
         )}
@@ -281,9 +379,9 @@ export default function Downtimes() {
               <tbody>
                 {data.items.map((d) => (
                   <tr key={d.id}>
-                    <td>{d.equipmentName}</td>
+                    <td className={s.cellWrap}>{d.equipmentName}</td>
                     <td>{d.lineName}</td>
-                    <td>{d.reasonName}</td>
+                    <td className={s.cellWrap}>{d.reasonName}</td>
                     <td>{formatDateTime(d.startedAt)}</td>
                     <td>{formatDateTime(d.endedAt)}</td>
                     <td>
@@ -297,17 +395,26 @@ export default function Downtimes() {
                         {d.isActive ? "Активний" : "Завершений"}
                       </span>
                     </td>
-                    <td>{d.comment || "—"}</td>
-                    <td>
-                      {canEnd(d) && (
-                        <button
-                          className={s.buttonSmall}
-                          disabled={end.isPending}
-                          onClick={() => handleEnd(d)}
-                        >
-                          Завершити
-                        </button>
-                      )}
+                    <td className={s.cellWrap}>{d.comment || "—"}</td>
+                    <td className={s.cellWrap}>
+                      <div className={s.actions}>
+                        {canEnd(d) && (
+                          <button
+                            className={s.buttonSmallAccent}
+                            onClick={() => openEnd(d)}
+                          >
+                            Завершити
+                          </button>
+                        )}
+                        {user.role === "admin" && (
+                          <button
+                            className={s.buttonSmall}
+                            onClick={() => openDelete(d)}
+                          >
+                            Видалити
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -337,6 +444,26 @@ export default function Downtimes() {
           </div>
         )}
       </div>
+
+      {ending && (
+        <EndDialog
+          downtime={ending}
+          pending={end.isPending}
+          error={end.error}
+          onCancel={() => setEnding(null)}
+          onSubmit={submitEnd}
+        />
+      )}
+
+      {deleting && (
+        <DeleteDialog
+          downtime={deleting}
+          pending={del.isPending}
+          error={del.error}
+          onCancel={() => setDeleting(null)}
+          onConfirm={submitDelete}
+        />
+      )}
     </div>
   );
 }

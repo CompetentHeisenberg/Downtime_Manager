@@ -8,32 +8,47 @@ const linkClass = ({ isActive }) =>
 
 export default function Layout() {
   const { user, logout } = useAuth();
+  const isAdmin = user.role === "admin";
+
   return (
-    <div>
-      <header className={s.header}>
-        <strong className={s.brand}>Облік простоїв</strong>
+    <div className={s.shell}>
+      <aside className={s.sidebar}>
+        <div className={s.brand}>
+          <span className={s.brandMark} />
+          <span className={s.brandName}>Облік простоїв</span>
+        </div>
+
         <nav className={s.nav}>
+          <span className={s.navGroup}>Робота</span>
           <NavLink to="/" end className={linkClass}>
             Простої
           </NavLink>
           <NavLink to="/stats" className={linkClass}>
             Статистика
           </NavLink>
-          {user.role === "admin" && (
-            <NavLink to="/users" className={linkClass}>
-              Користувачі
-            </NavLink>
+
+          {isAdmin && (
+            <>
+              <span className={s.navGroup}>Адміністрування</span>
+              <NavLink to="/users" className={linkClass}>
+                Користувачі
+              </NavLink>
+              <NavLink to="/catalog" className={linkClass}>
+                Довідники
+              </NavLink>
+            </>
           )}
         </nav>
+
         <div className={s.user}>
-          <span>
-            {user.fullName} · {ROLE_LABELS[user.role]}
-          </span>
+          <div className={s.userName}>{user.fullName}</div>
+          <div className={s.userRole}>{ROLE_LABELS[user.role]}</div>
           <button className={s.logout} onClick={logout}>
             Вийти
           </button>
         </div>
-      </header>
+      </aside>
+
       <main className={s.main}>
         <Outlet />
       </main>

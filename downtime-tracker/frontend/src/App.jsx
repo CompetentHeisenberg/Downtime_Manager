@@ -5,6 +5,7 @@ import Login from "./pages/Login";
 import Downtimes from "./pages/Downtimes";
 import Stats from "./pages/Stats";
 import Users from "./pages/Users";
+import Catalog from "./pages/Catalog";
 
 function Protected() {
   const { user, isLoading } = useAuth();
@@ -26,6 +27,7 @@ export default function App() {
         <Route path="/stats" element={<Stats />} />
         <Route element={<AdminOnly />}>
           <Route path="/users" element={<Users />} />
+          <Route path="/catalog" element={<Catalog />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

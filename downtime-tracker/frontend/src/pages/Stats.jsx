@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -8,9 +10,101 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { useReference, useStats } from "../api/hooks";
+import { useDowntimes, useReference, useStats } from "../api/hooks";
 import { formatDuration, periodToParams, toInputDate } from "../utils/format";
 import s from "./Page.module.css";
+import Insights from "./Insights";
+
+function computeMtbfSeconds(from, to, totalSeconds, count) {
+  if (!count || count <= 0 || !from || !to) return null;
+  const startMs = new Date(`${from}T00:00:00`).getTime();
+  const end = new Date(`${to}T00:00:00`);
+  end.setDate(end.getDate() + 1);
+  const periodSeconds = Math.max(0, (end.getTime() - startMs) / 1000);
+  const operatingSeconds = Math.max(0, periodSeconds - (totalSeconds ?? 0));
+  return operatingSeconds / count;
+}
+
+function buildTrendFromDowntimes(downtimesData) {
+  const list = Array.isArray(downtimesData)
+    ? downtimesData
+    : (downtimesData?.items ??
+      downtimesData?.data ??
+      downtimesData?.rows ??
+      downtimesData?.downtimes ??
+      []);
+  if (!list.length) return [];
+
+  const map = new Map();
+  for (const d of list) {
+    const rawDate = d.endedAt ?? d.endTime ?? d.startedAt ?? d.startTime;
+    if (!rawDate) continue;
+    const dayKey = toInputDate(new Date(rawDate));
+    const prev = map.get(dayKey) ?? {
+      label: dayKey,
+      count: 0,
+      totalSeconds: 0,
+    };
+    const sec = Number(d.durationSeconds ?? 0);
+    prev.count += 1;
+    prev.totalSeconds += Number.isFinite(sec) ? sec : 0;
+    map.set(dayKey, prev);
+  }
+
+  return [...map.values()]
+    .sort((a, b) => a.label.localeCompare(b.label))
+    .map((row) => ({
+      ...row,
+      minutes: Math.round(row.totalSeconds / 60),
+    }));
+}
+
+function TrendChart({ trendRows }) {
+  if (!trendRows || trendRows.length === 0) {
+    return <p className={s.muted}>Немає даних динаміки за вибраний період.</p>;
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height={240}>
+      <AreaChart
+        data={trendRows}
+        margin={{ top: 10, right: 20, left: 10, bottom: 0 }}
+      >
+        <CartesianGrid strokeDasharray="3 3" />
+        <XAxis dataKey="label" />
+        <YAxis yAxisId="left" unit=" хв" />
+        <YAxis yAxisId="right" orientation="right" allowDecimals={false} />
+        <Tooltip
+          formatter={(value, name, props) => {
+            if (name === "minutes") {
+              return [
+                formatDuration(props.payload.totalSeconds),
+                "Тривалість простоїв",
+              ];
+            }
+            return [value, "Кількість зупинок"];
+          }}
+        />
+        <Area
+          yAxisId="left"
+          type="monotone"
+          dataKey="minutes"
+          stroke="#2563eb"
+          fill="#2563eb"
+          fillOpacity={0.18}
+        />
+        <Area
+          yAxisId="right"
+          type="monotone"
+          dataKey="count"
+          stroke="#e0a63e"
+          fill="#e0a63e"
+          fillOpacity={0.12}
+        />
+      </AreaChart>
+    </ResponsiveContainer>
+  );
+}
 
 function DurationChart({ rows }) {
   const data = rows.map((r) => ({
@@ -80,11 +174,35 @@ export default function Stats() {
   const [lineId, setLineId] = useState("");
   const [equipmentId, setEquipmentId] = useState("");
 
-  const { data, isLoading, isError, error } = useStats({
-    ...periodToParams(from, to),
-    lineId,
-    equipmentId,
+  const periodParams = useMemo(() => periodToParams(from, to), [from, to]);
+
+  const filterParams = useMemo(
+    () => ({
+      ...periodParams,
+      lineId,
+      equipmentId,
+    }),
+    [periodParams, lineId, equipmentId],
+  );
+
+  const { data, isLoading, isError, error } = useStats(filterParams);
+  const { data: downtimesData } = useDowntimes({
+    ...filterParams,
+    limit: 500,
   });
+
+  const trendRows = useMemo(() => {
+    const rawTrend = data?.trend ?? data?.timeseries;
+    if (Array.isArray(rawTrend) && rawTrend.length > 0) {
+      return rawTrend.map((item, idx) => ({
+        label: item.date ?? item.day ?? item.label ?? `#${idx + 1}`,
+        count: item.count ?? 0,
+        totalSeconds: item.totalSeconds ?? 0,
+        minutes: Math.round((item.totalSeconds ?? 0) / 60),
+      }));
+    }
+    return buildTrendFromDowntimes(downtimesData);
+  }, [data, downtimesData]);
 
   if (!reference) return <p>Завантаження…</p>;
 
@@ -104,6 +222,15 @@ export default function Stats() {
     count: r.count,
     totalSeconds: r.totalSeconds,
   }));
+
+  const summary = data?.summary ?? { count: 0, totalSeconds: 0, avgSeconds: 0 };
+  const mttrSeconds =
+    data?.mttrSeconds ??
+    summary.avgSeconds ??
+    (summary.count > 0 ? summary.totalSeconds / summary.count : null);
+  const mtbfSeconds =
+    data?.mtbfSeconds ??
+    computeMtbfSeconds(from, to, summary.totalSeconds, summary.count);
 
   return (
     <div>
@@ -171,24 +298,39 @@ export default function Stats() {
           <div className={s.stats}>
             <div className={s.stat}>
               <div className={s.statLabel}>Завершених простоїв</div>
-              <div className={s.statValue}>{data.summary.count}</div>
+              <div className={s.statValue}>{summary.count}</div>
             </div>
             <div className={s.stat}>
               <div className={s.statLabel}>Загальна тривалість</div>
               <div className={s.statValue}>
-                {formatDuration(data.summary.totalSeconds)}
+                {formatDuration(summary.totalSeconds)}
               </div>
             </div>
             <div className={s.stat}>
-              <div className={s.statLabel}>Середня тривалість</div>
+              <div className={s.statLabel}>MTTR (сер. ремонт)</div>
               <div className={s.statValue}>
-                {formatDuration(data.summary.avgSeconds)}
+                {mttrSeconds != null ? formatDuration(mttrSeconds) : "—"}
+              </div>
+            </div>
+            <div className={s.stat}>
+              <div className={s.statLabel}>MTBF (між відмовами)</div>
+              <div className={s.statValue}>
+                {mtbfSeconds != null ? formatDuration(mtbfSeconds) : "—"}
               </div>
             </div>
             <div className={s.stat}>
               <div className={s.statLabel}>Зараз активних</div>
               <div className={s.statValue}>{data.activeNow}</div>
             </div>
+          </div>
+
+          <div className={s.card}>
+            <h2 className={s.cardTitle}>Тенденції та динаміка простоїв</h2>
+            <p className={s.hint}>
+              Зміна тривалості (хв) та кількості зупинок у межах вибраного
+              періоду.
+            </p>
+            <TrendChart trendRows={trendRows} />
           </div>
 
           <div className={s.card}>
@@ -202,6 +344,8 @@ export default function Stats() {
             <DurationChart rows={reasonRows} />
             <StatsTable rows={reasonRows} firstColumn="Причина" />
           </div>
+
+          <Insights period={periodParams} />
         </>
       )}
     </div>

@@ -15,7 +15,6 @@ export const formatDateTime = (iso) =>
       })
     : "—";
 
-// Дата для <input type="date"> у локальному часі
 export function toInputDate(d) {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -23,7 +22,6 @@ export function toInputDate(d) {
   return `${y}-${m}-${day}`;
 }
 
-// "від" включно, "до" включно за днем (на бекенд іде початок наступної доби)
 export function periodToParams(from, to) {
   const p = {};
   if (from) p.from = new Date(`${from}T00:00:00`).toISOString();

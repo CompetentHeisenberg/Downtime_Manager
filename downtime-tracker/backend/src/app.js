@@ -7,7 +7,9 @@ import referenceRoutes from "./routes/reference.js";
 import downtimeRoutes from "./routes/downtimes.js";
 import statsRoutes from "./routes/stats.js";
 import userRoutes from "./routes/users.js";
-
+import analyticsRoutes from "./routes/analytics.js";
+import { AppError } from "./errors.js";
+import catalogRoutes from "./routes/catalog.js";
 const app = express();
 
 app.use(cors({ origin: "http://localhost:5173", credentials: true }));
@@ -15,6 +17,8 @@ app.use(express.json());
 app.use(cookieParser());
 app.use("/api/stats", statsRoutes);
 app.use("/api/users", userRoutes);
+app.use("/api/analytics", analyticsRoutes);
+app.use("/api/catalog", catalogRoutes);
 
 app.get("/health", async (req, res) => {
   try {
@@ -35,6 +39,9 @@ app.use("/api/reference", referenceRoutes);
 app.use("/api/downtimes", downtimeRoutes);
 
 app.use((err, req, res, next) => {
+  if (err instanceof AppError) {
+    return res.status(err.status).json({ error: err.message });
+  }
   console.error(err);
   res.status(500).json({ error: "Внутрішня помилка сервера" });
 });
