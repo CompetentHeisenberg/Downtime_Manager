@@ -209,6 +209,10 @@ export default function Downtimes() {
   const [ending, setEnding] = useState(null);
   const [deleting, setDeleting] = useState(null);
 
+  const invalidPeriod = Boolean(
+    filters.from && filters.to && filters.from > filters.to,
+  );
+
   const params = {
     lineId: filters.lineId,
     equipmentId: filters.equipmentId,
@@ -218,7 +222,9 @@ export default function Downtimes() {
     page,
     limit: 20,
   };
-  const { data, isLoading, isError, error } = useDowntimes(params);
+  const { data, isLoading, isError, error } = useDowntimes(params, {
+    enabled: !invalidPeriod,
+  });
 
   function setFilter(key, value) {
     setFilters((f) => ({
@@ -352,98 +358,105 @@ export default function Downtimes() {
         >
           Скинути
         </button>
+        {invalidPeriod && (
+          <p className={s.error} style={{ width: "100%" }}>
+            Початок періоду має бути раніше за кінець
+          </p>
+        )}
       </div>
 
-      <div className={s.card}>
-        {isLoading && <p>Завантаження…</p>}
-        {isError && <p className={s.error}>{error.message}</p>}
-        {data && data.items.length === 0 && (
-          <p className={s.muted}>Записів не знайдено.</p>
-        )}
-        {data && data.items.length > 0 && (
-          <div className={s.tableWrap}>
-            <table className={s.table}>
-              <thead>
-                <tr>
-                  <th>Обладнання</th>
-                  <th>Лінія</th>
-                  <th>Причина</th>
-                  <th>Початок</th>
-                  <th>Завершення</th>
-                  <th>Тривалість</th>
-                  <th>Статус</th>
-                  <th>Коментар</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((d) => (
-                  <tr key={d.id}>
-                    <td className={s.cellWrap}>{d.equipmentName}</td>
-                    <td>{d.lineName}</td>
-                    <td className={s.cellWrap}>{d.reasonName}</td>
-                    <td>{formatDateTime(d.startedAt)}</td>
-                    <td>{formatDateTime(d.endedAt)}</td>
-                    <td>
-                      {formatDuration(d.durationSeconds)}
-                      {d.isActive ? " (триває)" : ""}
-                    </td>
-                    <td>
-                      <span
-                        className={`${s.badge} ${d.isActive ? s.badgeActive : s.badgeDone}`}
-                      >
-                        {d.isActive ? "Активний" : "Завершений"}
-                      </span>
-                    </td>
-                    <td className={s.cellWrap}>{d.comment || "—"}</td>
-                    <td className={s.cellWrap}>
-                      <div className={s.actions}>
-                        {canEnd(d) && (
-                          <button
-                            className={s.buttonSmallAccent}
-                            onClick={() => openEnd(d)}
-                          >
-                            Завершити
-                          </button>
-                        )}
-                        {user.role === "admin" && (
-                          <button
-                            className={s.buttonSmall}
-                            onClick={() => openDelete(d)}
-                          >
-                            Видалити
-                          </button>
-                        )}
-                      </div>
-                    </td>
+      {!invalidPeriod && (
+        <div className={s.card}>
+          {isLoading && <p>Завантаження…</p>}
+          {isError && <p className={s.error}>{error.message}</p>}
+          {data && data.items.length === 0 && (
+            <p className={s.muted}>Записів не знайдено.</p>
+          )}
+          {data && data.items.length > 0 && (
+            <div className={s.tableWrap}>
+              <table className={s.table}>
+                <thead>
+                  <tr>
+                    <th>Обладнання</th>
+                    <th>Лінія</th>
+                    <th>Причина</th>
+                    <th>Початок</th>
+                    <th>Завершення</th>
+                    <th>Тривалість</th>
+                    <th>Статус</th>
+                    <th>Коментар</th>
+                    <th />
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {data && (
-          <div className={s.pager}>
-            <button
-              className={s.buttonSecondary}
-              disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
-            >
-              Назад
-            </button>
-            <span className={s.muted}>
-              Сторінка {page} з {totalPages} · всього {data.total}
-            </span>
-            <button
-              className={s.buttonSecondary}
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Далі
-            </button>
-          </div>
-        )}
-      </div>
+                </thead>
+                <tbody>
+                  {data.items.map((d) => (
+                    <tr key={d.id}>
+                      <td className={s.cellWrap}>{d.equipmentName}</td>
+                      <td>{d.lineName}</td>
+                      <td className={s.cellWrap}>{d.reasonName}</td>
+                      <td>{formatDateTime(d.startedAt)}</td>
+                      <td>{formatDateTime(d.endedAt)}</td>
+                      <td>
+                        {formatDuration(d.durationSeconds)}
+                        {d.isActive ? " (триває)" : ""}
+                      </td>
+                      <td>
+                        <span
+                          className={`${s.badge} ${d.isActive ? s.badgeActive : s.badgeDone}`}
+                        >
+                          {d.isActive ? "Активний" : "Завершений"}
+                        </span>
+                      </td>
+                      <td className={s.cellWrap}>{d.comment || "—"}</td>
+                      <td className={s.cellWrap}>
+                        <div className={s.actions}>
+                          {canEnd(d) && (
+                            <button
+                              className={s.buttonSmallAccent}
+                              onClick={() => openEnd(d)}
+                            >
+                              Завершити
+                            </button>
+                          )}
+                          {user.role === "admin" && (
+                            <button
+                              className={s.buttonSmall}
+                              onClick={() => openDelete(d)}
+                            >
+                              Видалити
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {data && (
+            <div className={s.pager}>
+              <button
+                className={s.buttonSecondary}
+                disabled={page <= 1}
+                onClick={() => setPage((p) => p - 1)}
+              >
+                Назад
+              </button>
+              <span className={s.muted}>
+                Сторінка {page} з {totalPages} · всього {data.total}
+              </span>
+              <button
+                className={s.buttonSecondary}
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Далі
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {ending && (
         <EndDialog
