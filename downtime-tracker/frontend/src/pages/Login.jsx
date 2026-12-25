@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
+import PasswordInput from "../components/PasswordInput";
 import { useAuth } from "../auth/useAuth";
 import s from "./Page.module.css";
 
@@ -36,21 +37,22 @@ export default function Login() {
           <input
             className={s.input}
             type="email"
+            autoComplete="username"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
           />
         </label>
-        <label className={s.field}>
-          Пароль
-          <input
-            className={s.input}
-            type="password"
+        <div className={s.field}>
+          <label htmlFor="password">Пароль</label>
+          <PasswordInput
+            id="password"
             value={password}
+            autoComplete="current-password"
             onChange={(e) => setPassword(e.target.value)}
             required
           />
-        </label>
+        </div>
         <button className={s.button} disabled={busy}>
           {busy ? "Вхід…" : "Увійти"}
         </button>

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/useAuth";
 import { ROLE_LABELS } from "../utils/format";
@@ -9,6 +10,15 @@ const linkClass = ({ isActive }) =>
 export default function Layout() {
   const { user, logout } = useAuth();
   const isAdmin = user.role === "admin";
+  const [logoutError, setLogoutError] = useState("");
+  async function signOut() {
+    setLogoutError("");
+    try {
+      await logout();
+    } catch {
+      setLogoutError("Не вдалося завершити сеанс. Повторіть вихід.");
+    }
+  }
 
   return (
     <div className={s.shell}>
@@ -43,7 +53,8 @@ export default function Layout() {
         <div className={s.user}>
           <div className={s.userName}>{user.fullName}</div>
           <div className={s.userRole}>{ROLE_LABELS[user.role]}</div>
-          <button className={s.logout} onClick={logout}>
+          {logoutError && <span role="alert">{logoutError}</span>}
+          <button className={s.logout} onClick={signOut}>
             Вийти
           </button>
         </div>

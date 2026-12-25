@@ -21,7 +21,7 @@ test("адмін реєструє простій для будь-якої лін
 });
 
 test("керівник не може реєструвати простій на чужій лінії (403)", async () => {
-  const service = createDowntimeService(makeRepo()); // обладнання з лінії 1
+  const service = createDowntimeService(makeRepo());
   await assert.rejects(
     service.register(managerLine2, { equipmentId: 1, reasonId: 1 }),
     { status: 403 },

@@ -1,11 +1,11 @@
 import { query } from "../db.js";
 
-const SELECT_VIEW = `
+const selectFrom = (source = "downtimes_view") => `
   SELECT id, equipment_id, equipment_name, line_id, line_name,
-         reason_id, reason_name, started_at, ended_at, is_active,
-         EXTRACT(EPOCH FROM duration)::int AS duration_seconds,
-         comment, created_by, closed_by
-  FROM downtimes_view`;
+         reason_id, reason_name, is_failure, started_at, ended_at, is_active,
+         ROUND(EXTRACT(EPOCH FROM duration))::float8 AS duration_seconds,
+         comment, created_by, closed_by, deleted_at, repair_seconds
+  FROM ${source}`;
 
 const toDowntime = (r) => ({
   id: r.id,
@@ -22,12 +22,16 @@ const toDowntime = (r) => ({
   comment: r.comment,
   createdBy: r.created_by,
   closedBy: r.closed_by,
+  deletedAt: r.deleted_at,
+  isFailure: r.is_failure,
+  repairSeconds: r.repair_seconds,
 });
 
 export const downtimeRepository = {
   async findEquipment(id) {
     const { rows } = await query(
-      "SELECT id, line_id FROM equipment WHERE id = $1 AND is_active",
+      `SELECT e.id, e.line_id FROM equipment e JOIN production_lines l ON l.id = e.line_id
+       WHERE e.id = $1 AND e.is_active AND l.is_active`,
       [id],
     );
     return rows[0] ? { id: rows[0].id, lineId: rows[0].line_id } : null;
@@ -42,7 +46,7 @@ export const downtimeRepository = {
   },
 
   async findById(id) {
-    const { rows } = await query(`${SELECT_VIEW} WHERE id = $1`, [id]);
+    const { rows } = await query(`${selectFrom()} WHERE id = $1`, [id]);
     return rows[0] ? toDowntime(rows[0]) : null;
   },
 
@@ -59,17 +63,26 @@ export const downtimeRepository = {
     }
   },
 
-  async close({ id, closedBy, comment }) {
-    const res = await query(
-      `UPDATE downtimes SET ended_at = now(), closed_by = $2, comment = $3
-       WHERE id = $1 AND ended_at IS NULL`,
-      [id, closedBy, comment],
-    );
-    return res.rowCount > 0;
+  async close({ id, closedBy, comment, repairSeconds }) {
+    try {
+      const res = await query(
+        `UPDATE downtimes SET ended_at = now(), closed_by = $2, comment = $3, repair_seconds = $4
+         WHERE id = $1 AND ended_at IS NULL AND deleted_at IS NULL`,
+        [id, closedBy, comment, repairSeconds],
+      );
+      return res.rowCount > 0;
+    } catch (err) {
+      if (err.constraint === "repair_time_within_stop")
+        return "invalid_duration";
+      throw err;
+    }
   },
 
   async list(f) {
-    const where = [];
+    const where = f.archive ? ["deleted_at IS NOT NULL"] : [];
+    const source = f.archive ? "downtime_records" : "downtimes_view";
+    const date = f.basis === "ended" ? "ended_at" : "started_at";
+    if (f.basis === "ended") where.push("ended_at IS NOT NULL");
     const params = [];
     const add = (sql, value) => {
       params.push(value);
@@ -81,32 +94,69 @@ export const downtimeRepository = {
     if (f.lineId) add("line_id = ?", f.lineId);
     if (f.status === "active") where.push("is_active");
     if (f.status === "finished") where.push("NOT is_active");
-    if (f.from) add("started_at >= ?", f.from);
-    if (f.to) add("started_at < ?", f.to);
+    if (f.from) add(`${date} >= ?`, f.from);
+    if (f.to) add(`${date} < ?`, f.to);
 
     const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
     const total = await query(
-      `SELECT COUNT(*)::int AS n FROM downtimes_view ${whereSql}`,
+      `SELECT COUNT(*)::int AS n FROM ${source} ${whereSql}`,
       params,
     );
 
     const offset = (f.page - 1) * f.limit;
     const { rows } = await query(
-      `${SELECT_VIEW} ${whereSql}
-       ORDER BY started_at DESC, id DESC
-       LIMIT ${f.limit} OFFSET ${offset}`,
-      params,
+      `${selectFrom(source)} ${whereSql}
+       ORDER BY ${date} DESC, id DESC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, f.limit, offset],
     );
     return { items: rows.map(toDowntime), total: total.rows[0].n };
   },
 
-  async findAll() {
-    const { rows } = await query(`${SELECT_VIEW} ORDER BY id`);
+  async findAll({ lineId, equipmentId, reasonId } = {}) {
+    const { rows } = await query(
+      `SELECT id, equipment_id, equipment_name, line_id, line_name,
+              reason_id, reason_name, is_failure, started_at, ended_at, is_active,
+              EXTRACT(EPOCH FROM duration)::float8 AS duration_seconds
+         FROM downtimes_view
+        WHERE ($1::int IS NULL OR line_id = $1)
+          AND ($2::int IS NULL OR equipment_id = $2)
+          AND ($3::int IS NULL OR reason_id = $3)`,
+      [lineId, equipmentId, reasonId],
+    );
     return rows.map(toDowntime);
   },
 
-  async remove(id) {
-    const res = await query("DELETE FROM downtimes WHERE id = $1", [id]);
+  async remove(id, actorId) {
+    const res = await query(
+      "UPDATE downtimes SET deleted_at = now(), deleted_by = $2 WHERE id = $1 AND deleted_at IS NULL",
+      [id, actorId],
+    );
     return res.rowCount > 0;
+  },
+
+  async restore(id) {
+    try {
+      const res = await query(
+        `UPDATE downtimes d SET deleted_at = NULL, deleted_by = NULL
+          WHERE d.id = $1 AND d.deleted_at IS NOT NULL
+            AND NOT EXISTS (
+              SELECT FROM downtimes other
+               WHERE other.equipment_id = d.equipment_id AND other.deleted_at IS NULL
+                 AND tstzrange(other.started_at, other.ended_at, '[)') &&
+                     tstzrange(d.started_at, d.ended_at, '[)')
+            )`,
+        [id],
+      );
+      if (res.rowCount) return "restored";
+      const archived = await query(
+        "SELECT FROM downtimes WHERE id = $1 AND deleted_at IS NOT NULL",
+        [id],
+      );
+      return archived.rowCount ? "overlap" : "missing";
+    } catch (err) {
+      if (err.code === "23505") return "overlap";
+      throw err;
+    }
   },
 };

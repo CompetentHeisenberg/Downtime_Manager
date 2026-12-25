@@ -8,16 +8,28 @@ export function createStatsService(repo) {
         throw new AppError(400, "Початок періоду має бути раніше за кінець");
       }
 
-      const [summary, byEquipment, byReason, activeNow, trend] =
+      const [summary, byEquipment, byReason, activeNow, trend, operating] =
         await Promise.all([
           repo.summary(filters),
           repo.byEquipment(filters),
           repo.byReason(filters),
           repo.countActive(filters),
-          typeof repo.trend === "function" ? repo.trend(filters) : [],
+          repo.trend(filters),
+          repo.operatingTime(filters),
         ]);
 
-      return { summary, activeNow, byEquipment, byReason, trend };
+      return {
+        summary,
+        activeNow,
+        byEquipment,
+        byReason,
+        trend,
+        ...operating,
+        mttrSeconds: summary.mttrSeconds,
+        mtbfSeconds: operating.failureCount
+          ? operating.operatingSeconds / operating.failureCount
+          : null,
+      };
     },
   };
 }

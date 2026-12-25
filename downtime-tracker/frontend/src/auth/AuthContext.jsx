@@ -5,7 +5,7 @@ import { AuthContext } from "./context";
 export function AuthProvider({ children }) {
   const qc = useQueryClient();
 
-  const { data, isLoading } = useQuery({
+  const session = useQuery({
     queryKey: ["me"],
     queryFn: async () => {
       try {
@@ -16,7 +16,8 @@ export function AuthProvider({ children }) {
       }
     },
     retry: false,
-    staleTime: Infinity,
+    staleTime: 30000,
+    refetchInterval: 60000,
   });
 
   const login = async (email, password) => {
@@ -24,22 +25,27 @@ export function AuthProvider({ children }) {
       method: "POST",
       body: { email, password },
     });
+    await qc.cancelQueries({ queryKey: ["me"] });
+    qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
     qc.setQueryData(["me"], res.user);
   };
 
   const logout = async () => {
-    try {
-      await api("/auth/logout", { method: "POST" });
-    } catch {
-      // навіть якщо запит не вдався, виходимо локально
-    }
+    await api("/auth/logout", { method: "POST" });
+    await qc.cancelQueries({ queryKey: ["me"] });
     qc.setQueryData(["me"], null);
     qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
   };
 
   return (
     <AuthContext.Provider
-      value={{ user: data ?? null, isLoading, login, logout }}
+      value={{
+        user: session.data ?? null,
+        isLoading: session.isLoading,
+        session,
+        login,
+        logout,
+      }}
     >
       {children}
     </AuthContext.Provider>

@@ -1,16 +1,24 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { useAuth } from "./auth/useAuth";
+import QueryError from "./components/QueryError";
 import Layout from "./components/Layout";
 import Login from "./pages/Login";
 import Downtimes from "./pages/Downtimes";
-import Stats from "./pages/Stats";
 import Users from "./pages/Users";
 import Catalog from "./pages/Catalog";
 
+const Stats = lazy(() => import("./pages/Stats"));
+
 function Protected() {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, session } = useAuth();
+  if (!user && session.isError) return <QueryError query={session} />;
   if (isLoading) return <p style={{ padding: 24 }}>Завантаження…</p>;
-  return user ? <Layout /> : <Navigate to="/login" replace />;
+  return user ? (
+    <Layout key={`${user.id}-${user.role}-${user.lineId}`} />
+  ) : (
+    <Navigate to="/login" replace />
+  );
 }
 
 function AdminOnly() {
@@ -24,7 +32,14 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route element={<Protected />}>
         <Route path="/" element={<Downtimes />} />
-        <Route path="/stats" element={<Stats />} />
+        <Route
+          path="/stats"
+          element={
+            <Suspense fallback={<p>Завантаження статистики…</p>}>
+              <Stats />
+            </Suspense>
+          }
+        />
         <Route element={<AdminOnly />}>
           <Route path="/users" element={<Users />} />
           <Route path="/catalog" element={<Catalog />} />

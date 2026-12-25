@@ -57,7 +57,7 @@ export const userRepository = {
 
   async lineExists(lineId) {
     const { rows } = await query(
-      "SELECT 1 FROM production_lines WHERE id = $1",
+      "SELECT 1 FROM production_lines WHERE id = $1 AND is_active",
       [lineId],
     );
     return rows.length > 0;

@@ -1,6 +1,14 @@
 import { useMemo, useState } from "react";
-import { useAnalytics, useDowntimes, useEndDowntime } from "../api/hooks";
-import { formatDateTime, formatDuration } from "../utils/format";
+import { useAnalytics, useDowntimes } from "../api/hooks";
+import { useAuth } from "../auth/useAuth";
+import EndDialog from "../components/EndDialog";
+import QueryError from "../components/QueryError";
+import Duration from "../components/Duration";
+import {
+  formatDateTime,
+  formatDuration,
+  canEndDowntime,
+} from "../utils/format";
 import s from "./Page.module.css";
 
 const LEVELS = {
@@ -26,24 +34,21 @@ function downloadCsv(filename, headers, rows) {
 }
 
 function EquipmentDowntimeDetails({ equipmentId, period }) {
-  const queryParams = useMemo(
-    () => ({
-      ...(typeof period === "object" && period !== null ? period : { period }),
-      equipmentId,
-      limit: 10,
-    }),
-    [equipmentId, period],
-  );
-
-  const { data, isLoading, isError, error } = useDowntimes(queryParams);
-
-  if (isLoading)
+  const [page, setPage] = useState(1);
+  const details = useDowntimes({
+    ...period,
+    equipmentId,
+    status: "finished",
+    basis: "ended",
+    page,
+    limit: 10,
+  });
+  if (details.isLoading)
     return <p className={s.muted}>Завантаження простоїв обладнання…</p>;
-  if (isError) return <p className={s.error}>{error.message}</p>;
+  if (details.isError) return <QueryError query={details} />;
 
-  const items = Array.isArray(data) ? data : (data?.items ?? []);
-
-  if (items.length === 0) {
+  const { items, total, limit } = details.data;
+  if (items.length === 0 && page === 1) {
     return (
       <p className={s.muted}>Деталізованих записів за період не знайдено.</p>
     );
@@ -81,29 +86,44 @@ function EquipmentDowntimeDetails({ equipmentId, period }) {
           ))}
         </tbody>
       </table>
+      {total > limit || page > 1 ? (
+        <div className={s.pager}>
+          <button
+            className={s.buttonSecondary}
+            disabled={page === 1}
+            onClick={() => setPage(page - 1)}
+          >
+            Назад
+          </button>
+          <span>
+            {page} / {Math.max(1, Math.ceil(total / limit))}
+          </span>
+          <button
+            className={s.buttonSecondary}
+            disabled={page * limit >= total}
+            onClick={() => setPage(page + 1)}
+          >
+            Далі
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
 
 export default function Insights({ period }) {
-  const { data, isLoading, isError, error, isFetching } = useAnalytics(period);
-  const endDowntime = useEndDowntime();
-
-  const [selectedLine, setSelectedLine] = useState("all");
+  const analytics = useAnalytics(period);
+  const { data, isLoading, isFetching } = analytics;
+  const { user } = useAuth();
+  const [ending, setEnding] = useState(null);
   const [search, setSearch] = useState("");
   const [expandedId, setExpandedId] = useState(null);
   const [onlyActiveAnomalies, setOnlyActiveAnomalies] = useState(false);
-
-  const lines = useMemo(() => {
-    if (!data?.ranking) return [];
-    return [...new Set(data.ranking.map((r) => r.lineName).filter(Boolean))];
-  }, [data]);
 
   const filteredRanking = useMemo(() => {
     if (!data?.ranking) return [];
     const q = search.trim().toLowerCase();
     return data.ranking.filter((r) => {
-      if (selectedLine !== "all" && r.lineName !== selectedLine) return false;
       if (q) {
         const hay =
           `${r.equipmentName ?? ""} ${r.lineName ?? ""}`.toLowerCase();
@@ -111,16 +131,13 @@ export default function Insights({ period }) {
       }
       return true;
     });
-  }, [data, selectedLine, search]);
+  }, [data, search]);
 
   const filteredAnomalies = useMemo(() => {
     if (!data?.anomalies) return [];
     const q = search.trim().toLowerCase();
     return data.anomalies.filter((a) => {
       if (onlyActiveAnomalies && !a.isActive) return false;
-      if (selectedLine !== "all" && a.lineName && a.lineName !== selectedLine) {
-        return false;
-      }
       if (q) {
         const hay =
           `${a.equipmentName ?? ""} ${a.reasonName ?? ""}`.toLowerCase();
@@ -128,22 +145,13 @@ export default function Insights({ period }) {
       }
       return true;
     });
-  }, [data, onlyActiveAnomalies, selectedLine, search]);
+  }, [data, onlyActiveAnomalies, search]);
 
   if (isLoading) return <p>Завантаження аналітики…</p>;
-  if (isError) return <p className={s.error}>{error.message}</p>;
+  if (analytics.isError) return <QueryError query={analytics} />;
 
   const toggleRow = (equipmentId) => {
     setExpandedId((prev) => (prev === equipmentId ? null : equipmentId));
-  };
-
-  const handleEndAnomaly = (anomaly) => {
-    const comment = window.prompt(
-      `Коментар до завершення простою (${anomaly.equipmentName} — ${anomaly.reasonName}):`,
-      "",
-    );
-    if (comment === null) return;
-    endDowntime.mutate({ id: anomaly.id, comment });
   };
 
   const handleExport = () => {
@@ -182,22 +190,6 @@ export default function Insights({ period }) {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Обладнання або причина…"
           />
-        </label>
-
-        <label className={s.field}>
-          <span>Лінія</span>
-          <select
-            className={s.input}
-            value={selectedLine}
-            onChange={(e) => setSelectedLine(e.target.value)}
-          >
-            <option value="all">Усі лінії</option>
-            {lines.map((line) => (
-              <option key={line} value={line}>
-                {line}
-              </option>
-            ))}
-          </select>
         </label>
 
         <button
@@ -264,9 +256,9 @@ export default function Insights({ period }) {
       <div className={s.card}>
         <h2 className={s.cardTitle}>Аномально довгі простої</h2>
         <p className={s.hint}>
-          Тривалість перевищує типову для цього обладнання й причини (метод
-          міжквартильного розмаху). Потрібно щонайменше 5 завершених простоїв
-          для порівняння.
+          Для порівняння потрібно від 5 завершених простоїв за всю історію
+          вибраного обладнання та причини або, якщо даних мало, за причиною в
+          межах вибраних фільтрів. Застосовано метод міжквартильного розмаху.
         </p>
 
         <label className={s.field} style={{ marginBottom: 14 }}>
@@ -299,20 +291,26 @@ export default function Insights({ period }) {
               <tbody>
                 {filteredAnomalies.map((a) => (
                   <tr key={a.id}>
-                    <td>{a.equipmentName}</td>
+                    <td>
+                      {a.equipmentName} · {a.lineName}
+                    </td>
                     <td>{a.reasonName}</td>
-                    <td>{formatDuration(a.durationSeconds)}</td>
-                    <td>{formatDuration(a.medianSeconds)}</td>
-                    <td>×{a.ratio}</td>
+                    <td>
+                      <Duration downtime={a} />
+                    </td>
+                    <td>
+                      {formatDuration(a.medianSeconds)}
+                      {a.baseline === "reason" ? " (за причиною)" : ""}
+                    </td>
+                    <td>×{a.ratio.toLocaleString("uk-UA")}</td>
                     <td>{a.isActive ? "Триває зараз" : "Завершений"}</td>
                     <td>
-                      {a.isActive ? (
+                      {canEndDowntime(user, a) ? (
                         <div className={s.actions}>
                           <button
                             type="button"
                             className={s.buttonSmallAccent}
-                            disabled={endDowntime.isPending}
-                            onClick={() => handleEndAnomaly(a)}
+                            onClick={() => setEnding(a)}
                           >
                             Завершити
                           </button>
@@ -328,6 +326,9 @@ export default function Insights({ period }) {
           </div>
         )}
       </div>
+      {ending && canEndDowntime(user, ending) && (
+        <EndDialog downtime={ending} onClose={() => setEnding(null)} />
+      )}
     </>
   );
 }
@@ -337,7 +338,11 @@ function FragmentRow({ r, levelMeta, isExpanded, onToggle, period }) {
     <>
       <tr onClick={onToggle} style={{ cursor: "pointer" }}>
         <td>{r.rank}</td>
-        <td>{r.equipmentName}</td>
+        <td>
+          <button className={s.link} aria-expanded={isExpanded}>
+            {r.equipmentName}
+          </button>
+        </td>
         <td>{r.lineName}</td>
         <td>{r.count}</td>
         <td>{formatDuration(r.totalSeconds)}</td>

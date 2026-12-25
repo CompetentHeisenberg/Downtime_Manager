@@ -5,7 +5,7 @@ export function createCatalogService(repo) {
   async function assertLine(lineId) {
     if (!lineId)
       throw new AppError(400, "Для обладнання потрібно вибрати лінію");
-    if (!(await repo.findById("lines", lineId)))
+    if (!(await repo.findById("lines", lineId))?.isActive)
       throw new AppError(400, "Лінію не знайдено");
   }
 
@@ -32,6 +32,9 @@ export function createCatalogService(repo) {
         name: data.name ?? cur.name,
         lineId: data.lineId ?? cur.lineId,
         isActive: data.isActive ?? cur.isActive,
+        workFrom: data.workFrom ?? cur.workFrom,
+        workTo: data.workTo ?? cur.workTo,
+        isFailure: data.isFailure ?? cur.isFailure,
       });
       if (result === "duplicate")
         throw new AppError(409, "Запис з такою назвою вже існує");

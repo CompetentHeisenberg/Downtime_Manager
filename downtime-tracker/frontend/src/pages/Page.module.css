@@ -334,6 +334,7 @@
 }
 
 .loginCard .input {
+  min-width: 0;
   width: 100%;
 }
 
@@ -346,12 +347,48 @@
   margin-top: 4px;
 }
 
-.cellWrap {
+.table td.cellWrap {
   white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 112px;
 }
 
-.actions {
+.queryError {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  color: var(--danger);
+}
+
+.heading {
+  display: flex;
   flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.stack {
+  display: grid;
+  gap: 14px;
+}
+
+.link {
+  font: inherit;
+  padding: 0;
+  background: transparent;
+  color: var(--accent);
+  border: none;
+  cursor: pointer;
+  text-align: left;
 }
 
 .buttonSmall,

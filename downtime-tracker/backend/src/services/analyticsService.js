@@ -25,6 +25,7 @@ export function detectAnomalies(
   const byPair = groupBy(finished, (d) => `${d.equipmentId}:${d.reasonId}`);
   const byReason = groupBy(finished, (d) => String(d.reasonId));
 
+  const summaries = new Map();
   const result = [];
   for (const d of downtimes) {
     const pair = byPair.get(`${d.equipmentId}:${d.reasonId}`) ?? [];
@@ -42,11 +43,16 @@ export function detectAnomalies(
       continue;
     }
 
-    const sorted = group.map((x) => x.durationSeconds).sort((a, b) => a - b);
-    const q1 = percentile(sorted, 0.25);
-    const q3 = percentile(sorted, 0.75);
-    const median = percentile(sorted, 0.5);
-    const threshold = q3 + iqrK * (q3 - q1);
+    if (!summaries.has(group)) {
+      const sorted = group.map((x) => x.durationSeconds).sort((a, b) => a - b);
+      const q1 = percentile(sorted, 0.25);
+      const q3 = percentile(sorted, 0.75);
+      summaries.set(group, {
+        median: percentile(sorted, 0.5),
+        threshold: q3 + iqrK * (q3 - q1),
+      });
+    }
+    const { median, threshold } = summaries.get(group);
 
     if (
       median > 0 &&
@@ -57,9 +63,12 @@ export function detectAnomalies(
         id: d.id,
         equipmentId: d.equipmentId,
         equipmentName: d.equipmentName,
+        lineId: d.lineId,
         lineName: d.lineName,
+        startedAt: d.startedAt,
         reasonName: d.reasonName,
         isActive: d.isActive,
+        isFailure: d.isFailure,
         endedAt: d.endedAt,
         durationSeconds: d.durationSeconds,
         medianSeconds: Math.round(median),
@@ -77,15 +86,21 @@ export function rankEquipment(finished) {
     (list) => ({
       equipmentId: list[0].equipmentId,
       equipmentName: list[0].equipmentName,
+      lineId: list[0].lineId,
       lineName: list[0].lineName,
       count: list.length,
-      totalSeconds: list.reduce((sum, d) => sum + d.durationSeconds, 0),
+      totalSeconds: Math.round(
+        list.reduce((sum, d) => sum + d.durationSeconds, 0),
+      ),
     }),
   );
   if (rows.length === 0) return [];
 
-  const maxCount = Math.max(...rows.map((r) => r.count));
-  const maxTotal = Math.max(...rows.map((r) => r.totalSeconds)) || 1;
+  const maxCount = rows.reduce((max, row) => Math.max(max, row.count), 1);
+  const maxTotal = rows.reduce(
+    (max, row) => Math.max(max, row.totalSeconds),
+    1,
+  );
 
   return rows
     .map((r) => {
@@ -104,10 +119,13 @@ export function rankEquipment(finished) {
 
 export function createAnalyticsService(repo) {
   return {
-    async getReport({ from, to } = {}) {
-      const all = await repo.findAll();
+    async getReport({ from, to, ...scope } = {}) {
+      const all = await repo.findAll(scope);
+      const now = new Date();
       const inPeriod = (d) =>
-        d.isActive || ((!from || d.endedAt >= from) && (!to || d.endedAt < to));
+        d.isActive
+          ? (!to || d.startedAt < to) && (!from || from <= now)
+          : (!from || d.endedAt >= from) && (!to || d.endedAt < to);
 
       const anomalies = detectAnomalies(all).filter(inPeriod);
       const ranking = rankEquipment(

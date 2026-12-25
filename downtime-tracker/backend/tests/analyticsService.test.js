@@ -30,7 +30,7 @@ test("простій на 3 години серед нормальних по 10
   assert.equal(result.length, 1);
   assert.equal(result[0].id, long.id);
   assert.equal(result[0].ratio, 12);
-  assert.equal(result[0].thresholdSeconds, 1620); // 27 хв
+  assert.equal(result[0].thresholdSeconds, 1620);
 });
 
 test("на малій вибірці (менше 5 простоїв) аномалії не визначаються", () => {
@@ -39,8 +39,8 @@ test("на малій вибірці (менше 5 простоїв) анома�
 });
 
 test("рейтинг враховує і кількість, і тривалість простоїв", () => {
-  const a = [dt(10), dt(10), dt(10)]; // 3 простої по 10 хв
-  const b = [dt(100, { equipmentId: 2, equipmentName: "Прес" })]; // 1 простій на 100 хв
+  const a = [dt(10), dt(10), dt(10)];
+  const b = [dt(100, { equipmentId: 2, equipmentName: "Прес" })];
 
   const ranking = rankEquipment([...a, ...b]);
 

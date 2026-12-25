@@ -10,54 +10,16 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { useDowntimes, useReference, useStats } from "../api/hooks";
-import { formatDuration, periodToParams, toInputDate } from "../utils/format";
+import { useReference, useStats } from "../api/hooks";
+import QueryError from "../components/QueryError";
+import {
+  formatDuration,
+  periodToParams,
+  toInputDate,
+  shiftDay,
+} from "../utils/format";
 import s from "./Page.module.css";
 import Insights from "./Insights";
-
-function computeMtbfSeconds(from, to, totalSeconds, count) {
-  if (!count || count <= 0 || !from || !to) return null;
-  const startMs = new Date(`${from}T00:00:00`).getTime();
-  const end = new Date(`${to}T00:00:00`);
-  end.setDate(end.getDate() + 1);
-  const periodSeconds = Math.max(0, (end.getTime() - startMs) / 1000);
-  const operatingSeconds = Math.max(0, periodSeconds - (totalSeconds ?? 0));
-  return operatingSeconds / count;
-}
-
-function buildTrendFromDowntimes(downtimesData) {
-  const list = Array.isArray(downtimesData)
-    ? downtimesData
-    : (downtimesData?.items ??
-      downtimesData?.data ??
-      downtimesData?.rows ??
-      downtimesData?.downtimes ??
-      []);
-  if (!list.length) return [];
-
-  const map = new Map();
-  for (const d of list) {
-    const rawDate = d.endedAt ?? d.endTime ?? d.startedAt ?? d.startTime;
-    if (!rawDate) continue;
-    const dayKey = toInputDate(new Date(rawDate));
-    const prev = map.get(dayKey) ?? {
-      label: dayKey,
-      count: 0,
-      totalSeconds: 0,
-    };
-    const sec = Number(d.durationSeconds ?? 0);
-    prev.count += 1;
-    prev.totalSeconds += Number.isFinite(sec) ? sec : 0;
-    map.set(dayKey, prev);
-  }
-
-  return [...map.values()]
-    .sort((a, b) => a.label.localeCompare(b.label))
-    .map((row) => ({
-      ...row,
-      minutes: Math.round(row.totalSeconds / 60),
-    }));
-}
 
 function TrendChart({ trendRows }) {
   if (!trendRows || trendRows.length === 0) {
@@ -164,13 +126,12 @@ function StatsTable({ rows, firstColumn }) {
 }
 
 export default function Stats() {
-  const { data: reference } = useReference();
-  const today = new Date();
-  const monthAgo = new Date();
-  monthAgo.setDate(today.getDate() - 30);
-
-  const [from, setFrom] = useState(toInputDate(monthAgo));
-  const [to, setTo] = useState(toInputDate(today));
+  const referenceQuery = useReference();
+  const reference = referenceQuery.data;
+  const [from, setFrom] = useState(() =>
+    shiftDay(toInputDate(new Date()), -30),
+  );
+  const [to, setTo] = useState(() => toInputDate(new Date()));
   const [lineId, setLineId] = useState("");
   const [equipmentId, setEquipmentId] = useState("");
 
@@ -185,25 +146,16 @@ export default function Stats() {
     [periodParams, lineId, equipmentId],
   );
 
-  const { data, isLoading, isError, error } = useStats(filterParams);
-  const { data: downtimesData } = useDowntimes({
-    ...filterParams,
-    limit: 500,
-  });
+  const invalidPeriod = Boolean(from && to && from > to);
+  const stats = useStats(filterParams, { enabled: !invalidPeriod });
+  const { data, isLoading } = stats;
+  const trendRows = (data?.trend ?? []).map((item) => ({
+    ...item,
+    label: item.date,
+    minutes: Math.round(item.totalSeconds / 60),
+  }));
 
-  const trendRows = useMemo(() => {
-    const rawTrend = data?.trend ?? data?.timeseries;
-    if (Array.isArray(rawTrend) && rawTrend.length > 0) {
-      return rawTrend.map((item, idx) => ({
-        label: item.date ?? item.day ?? item.label ?? `#${idx + 1}`,
-        count: item.count ?? 0,
-        totalSeconds: item.totalSeconds ?? 0,
-        minutes: Math.round((item.totalSeconds ?? 0) / 60),
-      }));
-    }
-    return buildTrendFromDowntimes(downtimesData);
-  }, [data, downtimesData]);
-
+  if (referenceQuery.isError) return <QueryError query={referenceQuery} />;
   if (!reference) return <p>Завантаження…</p>;
 
   const equipmentOptions = lineId
@@ -223,14 +175,8 @@ export default function Stats() {
     totalSeconds: r.totalSeconds,
   }));
 
-  const summary = data?.summary ?? { count: 0, totalSeconds: 0, avgSeconds: 0 };
-  const mttrSeconds =
-    data?.mttrSeconds ??
-    summary.avgSeconds ??
-    (summary.count > 0 ? summary.totalSeconds / summary.count : null);
-  const mtbfSeconds =
-    data?.mtbfSeconds ??
-    computeMtbfSeconds(from, to, summary.totalSeconds, summary.count);
+  const summary = data?.summary;
+  const { mttrSeconds, mtbfSeconds } = data ?? {};
 
   return (
     <div>
@@ -291,9 +237,14 @@ export default function Stats() {
       </div>
 
       {isLoading && <p>Завантаження…</p>}
-      {isError && <p className={s.error}>{error.message}</p>}
+      {invalidPeriod && (
+        <p role="alert" className={s.error}>
+          Початок періоду має бути раніше за кінець
+        </p>
+      )}
+      <QueryError query={stats} />
 
-      {data && (
+      {data && !invalidPeriod && (
         <>
           <div className={s.stats}>
             <div className={s.stat}>
@@ -307,13 +258,13 @@ export default function Stats() {
               </div>
             </div>
             <div className={s.stat}>
-              <div className={s.statLabel}>MTTR (сер. ремонт)</div>
+              <div className={s.statLabel}>MTTR · ремонт</div>
               <div className={s.statValue}>
                 {mttrSeconds != null ? formatDuration(mttrSeconds) : "—"}
               </div>
             </div>
             <div className={s.stat}>
-              <div className={s.statLabel}>MTBF (між відмовами)</div>
+              <div className={s.statLabel}>MTBF · між відмовами</div>
               <div className={s.statValue}>
                 {mtbfSeconds != null ? formatDuration(mtbfSeconds) : "—"}
               </div>
@@ -324,6 +275,19 @@ export default function Stats() {
             </div>
           </div>
 
+          <p className={s.hint}>
+            Дані за київським часом. MTTR — середній час ремонту для{" "}
+            {summary.repairCount} завершених відмов. Для{" "}
+            {summary.estimatedRepairs} з них час оцінено за тривалістю простою.
+            MTBF — сумарний час роботи активного обладнання за графіками без
+            простоїв (
+            {data.operatingSeconds == null
+              ? "потрібні обидві дати"
+              : formatDuration(data.operatingSeconds)}
+            ) за період до поточного моменту, поділений на кількість відмов під
+            час роботи ({data.failureCount ?? "—"}). За відсутності відмов
+            показник не визначено.
+          </p>
           <div className={s.card}>
             <h2 className={s.cardTitle}>Тенденції та динаміка простоїв</h2>
             <p className={s.hint}>
@@ -345,7 +309,7 @@ export default function Stats() {
             <StatsTable rows={reasonRows} firstColumn="Причина" />
           </div>
 
-          <Insights period={periodParams} />
+          <Insights key={JSON.stringify(filterParams)} period={filterParams} />
         </>
       )}
     </div>

@@ -7,7 +7,7 @@ export const referenceRepository = {
         "SELECT id, name FROM production_lines WHERE is_active ORDER BY name",
       ),
       query(
-        "SELECT id, name, line_id FROM equipment WHERE is_active ORDER BY name",
+        "SELECT e.id, e.name, e.line_id FROM equipment e JOIN production_lines l ON e.line_id = l.id WHERE e.is_active AND l.is_active ORDER BY e.name",
       ),
       query(
         "SELECT id, name FROM downtime_reasons WHERE is_active ORDER BY name",

@@ -1,5 +1,10 @@
+import { readFileSync } from "node:fs";
 import { query } from "../db.js";
 
+const operatingTimeSql = readFileSync(
+  new URL("./operatingTime.sql", import.meta.url),
+  "utf8",
+);
 const DUR = "EXTRACT(EPOCH FROM duration)";
 
 function build(f, { finished }) {
@@ -29,8 +34,11 @@ export const statsRepository = {
     const { whereSql, params } = build(f, { finished: true });
     const { rows } = await query(
       `SELECT COUNT(*)::int AS count,
-              COALESCE(SUM(${DUR}), 0)::int AS total_seconds,
-              COALESCE(AVG(${DUR}), 0)::int AS avg_seconds
+              ROUND(COALESCE(SUM(${DUR}), 0))::float8 AS total_seconds,
+              ROUND(COALESCE(AVG(${DUR}), 0))::float8 AS avg_seconds,
+              ROUND(AVG(COALESCE(repair_seconds, ${DUR})) FILTER (WHERE is_failure))::float8 AS mttr_seconds,
+              COUNT(*) FILTER (WHERE is_failure AND repair_seconds IS NULL)::int AS estimated_repairs,
+              COUNT(*) FILTER (WHERE is_failure)::int AS repair_count
        FROM downtimes_view ${whereSql}`,
       params,
     );
@@ -39,6 +47,9 @@ export const statsRepository = {
       count: r.count,
       totalSeconds: r.total_seconds,
       avgSeconds: r.avg_seconds,
+      mttrSeconds: r.mttr_seconds,
+      repairCount: r.repair_count,
+      estimatedRepairs: r.estimated_repairs,
     };
   },
 
@@ -46,7 +57,7 @@ export const statsRepository = {
     const { whereSql, params } = build(f, { finished: true });
     const { rows } = await query(
       `SELECT equipment_id, equipment_name, line_name,
-              COUNT(*)::int AS count, SUM(${DUR})::int AS total_seconds
+              COUNT(*)::int AS count, ROUND(SUM(${DUR}))::float8 AS total_seconds
        FROM downtimes_view ${whereSql}
        GROUP BY equipment_id, equipment_name, line_name
        ORDER BY total_seconds DESC`,
@@ -65,7 +76,7 @@ export const statsRepository = {
     const { whereSql, params } = build(f, { finished: true });
     const { rows } = await query(
       `SELECT reason_id, reason_name,
-              COUNT(*)::int AS count, SUM(${DUR})::int AS total_seconds
+              COUNT(*)::int AS count, ROUND(SUM(${DUR}))::float8 AS total_seconds
        FROM downtimes_view ${whereSql}
        GROUP BY reason_id, reason_name
        ORDER BY total_seconds DESC`,
@@ -82,12 +93,12 @@ export const statsRepository = {
   async trend(f) {
     const { whereSql, params } = build(f, { finished: true });
     const { rows } = await query(
-      `SELECT TO_CHAR(ended_at::date, 'YYYY-MM-DD') AS day,
+      `SELECT TO_CHAR((ended_at AT TIME ZONE 'Europe/Kyiv')::date, 'YYYY-MM-DD') AS day,
               COUNT(*)::int AS count,
-              COALESCE(SUM(${DUR}), 0)::int AS total_seconds
+              ROUND(COALESCE(SUM(${DUR}), 0))::float8 AS total_seconds
        FROM downtimes_view ${whereSql}
-       GROUP BY ended_at::date
-       ORDER BY ended_at::date ASC`,
+       GROUP BY (ended_at AT TIME ZONE 'Europe/Kyiv')::date
+       ORDER BY (ended_at AT TIME ZONE 'Europe/Kyiv')::date ASC`,
       params,
     );
     return rows.map((r) => ({
@@ -95,6 +106,21 @@ export const statsRepository = {
       count: r.count,
       totalSeconds: r.total_seconds,
     }));
+  },
+
+  async operatingTime(f) {
+    if (!f.from || !f.to) return { operatingSeconds: null, failureCount: null };
+    const { rows } = await query(operatingTimeSql, [
+      f.from,
+      f.to,
+      f.lineId,
+      f.equipmentId,
+      f.reasonId,
+    ]);
+    return {
+      operatingSeconds: rows[0].operating_seconds,
+      failureCount: rows[0].failure_count,
+    };
   },
 
   async countActive(f) {

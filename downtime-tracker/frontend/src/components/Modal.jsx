@@ -1,7 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import s from "./Modal.module.css";
 
 export default function Modal({ title, tone, onClose, children }) {
+  const titleId = useId();
   const ref = useRef(null);
 
   useEffect(() => {
@@ -18,12 +19,15 @@ export default function Modal({ title, tone, onClose, children }) {
   return (
     <dialog
       ref={ref}
+      aria-labelledby={titleId}
       className={className}
       onClose={onClose}
       onClick={handleClick}
     >
       <div className={s.body}>
-        <h2 className={s.title}>{title}</h2>
+        <h2 id={titleId} className={s.title}>
+          {title}
+        </h2>
         {children}
       </div>
     </dialog>

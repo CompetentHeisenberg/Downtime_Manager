@@ -4,15 +4,19 @@ import {
   useCreateDowntime,
   useDeleteDowntime,
   useDowntimes,
-  useEndDowntime,
+  useRestoreDowntime,
   useReference,
 } from "../api/hooks";
 import {
   formatDateTime,
   formatDuration,
+  canEndDowntime,
   periodToParams,
 } from "../utils/format";
-import Modal from "../components/Modal";
+import QueryError from "../components/QueryError";
+import ActionDialog from "../components/ActionDialog";
+import Duration from "../components/Duration";
+import EndDialog from "../components/EndDialog";
 import s from "./Page.module.css";
 
 const emptyFilters = {
@@ -116,93 +120,14 @@ function RegisterForm({ user, reference }) {
   );
 }
 
-function EndDialog({ downtime, pending, error, onCancel, onSubmit }) {
-  const [comment, setComment] = useState("");
-
-  function handleSubmit(e) {
-    e.preventDefault();
-    onSubmit(comment.trim());
-  }
-
-  return (
-    <Modal title="Завершити простій" onClose={onCancel}>
-      <dl className={s.facts}>
-        <dt>Обладнання</dt>
-        <dd>
-          {downtime.equipmentName} · {downtime.lineName}
-        </dd>
-        <dt>Причина</dt>
-        <dd>{downtime.reasonName}</dd>
-        <dt>Початок</dt>
-        <dd>{formatDateTime(downtime.startedAt)}</dd>
-        <dt>Триває</dt>
-        <dd>{formatDuration(downtime.durationSeconds)}</dd>
-      </dl>
-
-      <form onSubmit={handleSubmit}>
-        <label className={s.field}>
-          Коментар
-          <textarea
-            className={s.textarea}
-            value={comment}
-            maxLength={1000}
-            placeholder="Що сталося і що було зроблено (необов'язково)"
-            onChange={(e) => setComment(e.target.value)}
-          />
-        </label>
-        <div className={s.counter}>{comment.length} / 1000</div>
-
-        {error && <p className={s.error}>{error.message}</p>}
-
-        <div className={s.dialogActions}>
-          <button
-            type="button"
-            className={s.buttonSecondary}
-            onClick={onCancel}
-          >
-            Скасувати
-          </button>
-          <button className={s.button} disabled={pending}>
-            {pending ? "Завершення…" : "Завершити простій"}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-function DeleteDialog({ downtime, pending, error, onCancel, onConfirm }) {
-  return (
-    <Modal title="Видалити простій?" tone="danger" onClose={onCancel}>
-      <p className={s.dialogText}>
-        «{downtime.equipmentName}» від {formatDateTime(downtime.startedAt)}. Дію
-        не можна скасувати.
-      </p>
-
-      {error && <p className={s.error}>{error.message}</p>}
-
-      <div className={s.dialogActions}>
-        <button type="button" className={s.buttonSecondary} onClick={onCancel}>
-          Скасувати
-        </button>
-        <button
-          type="button"
-          className={s.buttonDanger}
-          disabled={pending}
-          onClick={onConfirm}
-        >
-          {pending ? "Видалення…" : "Видалити"}
-        </button>
-      </div>
-    </Modal>
-  );
-}
-
 export default function Downtimes() {
   const { user } = useAuth();
-  const { data: reference } = useReference();
-  const end = useEndDowntime();
+  const referenceQuery = useReference();
+  const reference = referenceQuery.data;
   const del = useDeleteDowntime();
+  const restore = useRestoreDowntime();
+  const [archive, setArchive] = useState(false);
+  const action = archive ? restore : del;
 
   const [filters, setFilters] = useState(emptyFilters);
   const [page, setPage] = useState(1);
@@ -220,11 +145,14 @@ export default function Downtimes() {
     status: filters.status,
     ...periodToParams(filters.from, filters.to),
     page,
+    archive,
     limit: 20,
   };
-  const { data, isLoading, isError, error } = useDowntimes(params, {
+  const history = useDowntimes(params, {
     enabled: !invalidPeriod,
   });
+
+  const { data, isLoading } = history;
 
   function setFilter(key, value) {
     setFilters((f) => ({
@@ -235,31 +163,22 @@ export default function Downtimes() {
     setPage(1);
   }
 
-  function openEnd(d) {
-    end.reset();
-    setEnding(d);
+  function openArchiveAction(record) {
+    action.reset();
+    setDeleting(record);
   }
 
-  function submitEnd(comment) {
-    end.mutate(
-      { id: ending.id, comment: comment || undefined },
-      { onSuccess: () => setEnding(null) },
-    );
-  }
-
-  function openDelete(d) {
-    del.reset();
-    setDeleting(d);
-  }
-
-  function submitDelete() {
-    del.mutate(deleting.id, { onSuccess: () => setDeleting(null) });
+  function submitArchiveAction() {
+    action.mutate(deleting.id, {
+      onSuccess: () => {
+        setDeleting(null);
+        if (data.items.length === 1 && page > 1) setPage(page - 1);
+      },
+    });
   }
 
   const canCreate = ["line_manager", "admin"].includes(user.role);
-  const canEnd = (d) =>
-    d.isActive && (user.role !== "line_manager" || d.lineId === user.lineId);
-
+  if (referenceQuery.isError) return <QueryError query={referenceQuery} />;
   if (!reference) return <p>Завантаження…</p>;
 
   const filterEquipment = filters.lineId
@@ -269,9 +188,31 @@ export default function Downtimes() {
 
   return (
     <div>
-      <h1 className={s.title}>Простої обладнання</h1>
-
-      {canCreate && <RegisterForm user={user} reference={reference} />}
+      <div className={s.heading}>
+        <h1 className={s.title}>
+          {archive ? "Архів простоїв" : "Простої обладнання"}
+        </h1>
+        {user.role === "admin" && (
+          <button
+            className={s.buttonSecondary}
+            onClick={() => {
+              setPage(1);
+              setFilters(emptyFilters);
+              setArchive(!archive);
+            }}
+          >
+            {archive ? "До простоїв" : "Архів"}
+          </button>
+        )}
+      </div>
+      <p className={s.hint}>
+        {archive
+          ? "Тривалість активного простою в архіві зафіксована на момент видалення. Відновлення врахує весь час від початку."
+          : "Київський час. Дані оновлюються кожні 30 секунд."}
+      </p>
+      {canCreate && !archive && (
+        <RegisterForm user={user} reference={reference} />
+      )}
 
       <div className={`${s.card} ${s.form}`}>
         <label className={s.field}>
@@ -368,7 +309,7 @@ export default function Downtimes() {
       {!invalidPeriod && (
         <div className={s.card}>
           {isLoading && <p>Завантаження…</p>}
-          {isError && <p className={s.error}>{error.message}</p>}
+          <QueryError query={history} />
           {data && data.items.length === 0 && (
             <p className={s.muted}>Записів не знайдено.</p>
           )}
@@ -383,7 +324,7 @@ export default function Downtimes() {
                     <th>Початок</th>
                     <th>Завершення</th>
                     <th>Тривалість</th>
-                    <th>Статус</th>
+                    <th>{archive ? "Видалено" : "Статус"}</th>
                     <th>Коментар</th>
                     <th />
                   </tr>
@@ -397,23 +338,32 @@ export default function Downtimes() {
                       <td>{formatDateTime(d.startedAt)}</td>
                       <td>{formatDateTime(d.endedAt)}</td>
                       <td>
-                        {formatDuration(d.durationSeconds)}
-                        {d.isActive ? " (триває)" : ""}
+                        <Duration downtime={d} />
+                        {d.repairSeconds != null && (
+                          <div className={s.muted}>
+                            Ремонт: {formatDuration(d.repairSeconds)}
+                          </div>
+                        )}
+                        {d.isActive && !archive ? " (триває)" : ""}
                       </td>
                       <td>
-                        <span
-                          className={`${s.badge} ${d.isActive ? s.badgeActive : s.badgeDone}`}
-                        >
-                          {d.isActive ? "Активний" : "Завершений"}
-                        </span>
+                        {archive ? (
+                          formatDateTime(d.deletedAt)
+                        ) : (
+                          <span
+                            className={`${s.badge} ${d.isActive ? s.badgeActive : s.badgeDone}`}
+                          >
+                            {d.isActive ? "Активний" : "Завершений"}
+                          </span>
+                        )}
                       </td>
                       <td className={s.cellWrap}>{d.comment || "—"}</td>
                       <td className={s.cellWrap}>
                         <div className={s.actions}>
-                          {canEnd(d) && (
+                          {canEndDowntime(user, d) && (
                             <button
                               className={s.buttonSmallAccent}
-                              onClick={() => openEnd(d)}
+                              onClick={() => setEnding(d)}
                             >
                               Завершити
                             </button>
@@ -421,9 +371,9 @@ export default function Downtimes() {
                           {user.role === "admin" && (
                             <button
                               className={s.buttonSmall}
-                              onClick={() => openDelete(d)}
+                              onClick={() => openArchiveAction(d)}
                             >
-                              Видалити
+                              {archive ? "Відновити" : "Видалити"}
                             </button>
                           )}
                         </div>
@@ -458,24 +408,27 @@ export default function Downtimes() {
         </div>
       )}
 
-      {ending && (
-        <EndDialog
-          downtime={ending}
-          pending={end.isPending}
-          error={end.error}
-          onCancel={() => setEnding(null)}
-          onSubmit={submitEnd}
-        />
+      {ending && canEndDowntime(user, ending) && (
+        <EndDialog downtime={ending} onClose={() => setEnding(null)} />
       )}
-
-      {deleting && (
-        <DeleteDialog
-          downtime={deleting}
-          pending={del.isPending}
-          error={del.error}
-          onCancel={() => setDeleting(null)}
-          onConfirm={submitDelete}
-        />
+      {deleting && user.role === "admin" && (
+        <ActionDialog
+          title={
+            archive ? "Відновити простій?" : "Перемістити простій в архів?"
+          }
+          submitLabel={archive ? "Відновити" : "Видалити"}
+          danger={!archive}
+          mutation={action}
+          onClose={() => setDeleting(null)}
+          onSubmit={submitArchiveAction}
+        >
+          <p className={s.dialogText}>
+            «{deleting.equipmentName}» від {formatDateTime(deleting.startedAt)}.
+            {archive
+              ? " Запис знову з’явиться в історії."
+              : " Запис можна буде відновити в архіві."}
+          </p>
+        </ActionDialog>
       )}
     </div>
   );

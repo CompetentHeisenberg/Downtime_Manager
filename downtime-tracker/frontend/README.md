@@ -1,16 +1,11 @@
-# React + Vite
+# Downtime Manager — вебклієнт
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+[Інструкція запуску сервера, PostgreSQL та клієнта](../../README.md)
 
-Currently, two official plugins are available:
+Після налаштування сервера в цьому каталозі виконайте `npm ci` і `npm run dev`. Адреса клієнта — [localhost:5173](http://localhost:5173). Запити `/api` проксіюються на сервер через [vite.config.js](vite.config.js).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- `npm test` перевіряє обробку дат, тривалості та права на завершення простою.
+- `npm run lint` виконує статичну перевірку.
+- `npm run build` збирає клієнт у `dist`.
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Для розміщення зібраного клієнта на сервері спрямуйте `/api` на Express, а запити сторінок React Router — на `index.html`.

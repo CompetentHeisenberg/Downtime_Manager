@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { createUserService } from "../src/services/userService.js";
 import { createStatsService } from "../src/services/statsService.js";
@@ -25,7 +26,7 @@ test("керівника лінії не можна створити без лі
     service.create({
       fullName: "Іван",
       email: "ivan@example.com",
-      password: "12345678",
+      password: randomUUID(),
       role: "line_manager",
       lineId: null,
     }),

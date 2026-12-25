@@ -1,126 +1,97 @@
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-  keepPreviousData,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 
-const toQuery = (obj) => {
-  const sp = new URLSearchParams();
-  Object.entries(obj).forEach(([k, v]) => {
-    if (v !== "" && v != null) sp.set(k, v);
+function toQuery(params) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== "" && value != null) query.set(key, value);
+  }
+  return query.toString();
+}
+
+function useReport(name, params, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: [name, params],
+    queryFn: () => api(`/${name}?${toQuery(params)}`),
+    enabled,
+    refetchInterval: params.archive ? false : 30000,
   });
-  return sp.toString();
-};
+}
+
+export const useDowntimes = (params, options) =>
+  useReport("downtimes", params, options);
+export const useStats = (params, options) =>
+  useReport("stats", params, options);
+export const useAnalytics = (params, options) =>
+  useReport("analytics", params, options);
 
 export const useReference = () =>
   useQuery({
     queryKey: ["reference"],
     queryFn: () => api("/reference"),
-    staleTime: 5 * 60 * 1000,
+    refetchInterval: 60000,
   });
-
-export const useDowntimes = (params) =>
-  useQuery({
-    queryKey: ["downtimes", params],
-    queryFn: () => api(`/downtimes?${toQuery(params)}`),
-    placeholderData: keepPreviousData,
-  });
-
-export const useStats = (params) =>
-  useQuery({
-    queryKey: ["stats", params],
-    queryFn: () => api(`/stats?${toQuery(params)}`),
-    placeholderData: keepPreviousData,
-  });
-
-export function useCreateDowntime() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body) => api("/downtimes", { method: "POST", body }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["downtimes"] });
-      qc.invalidateQueries({ queryKey: ["stats"] });
-      qc.invalidateQueries({ queryKey: ["analytics"] });
-    },
-  });
-}
-
-export function useEndDowntime() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, comment }) =>
-      api(`/downtimes/${id}/end`, { method: "PATCH", body: { comment } }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["downtimes"] });
-      qc.invalidateQueries({ queryKey: ["stats"] });
-      qc.invalidateQueries({ queryKey: ["analytics"] });
-    },
-  });
-}
-
 export const useUsers = () =>
-  useQuery({ queryKey: ["users"], queryFn: () => api("/users") });
-
-export function useCreateUser() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body) => api("/users", { method: "POST", body }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
-  });
-}
-
-export function useUpdateUser() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, ...body }) =>
-      api(`/users/${id}`, { method: "PATCH", body }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
-  });
-}
-
-export const useAnalytics = (params) =>
   useQuery({
-    queryKey: ["analytics", params],
-    queryFn: () => api(`/analytics?${toQuery(params)}`),
-    placeholderData: keepPreviousData,
+    queryKey: ["users"],
+    queryFn: () => api("/users"),
+    refetchInterval: 60000,
+  });
+export const useCatalog = () =>
+  useQuery({
+    queryKey: ["catalog"],
+    queryFn: () => api("/catalog"),
+    refetchInterval: 60000,
   });
 
-export const useCatalog = () =>
-  useQuery({ queryKey: ["catalog"], queryFn: () => api("/catalog") });
+const reports = ["downtimes", "stats", "analytics"];
+function useChange(mutationFn, keys = reports) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn,
+    onSuccess: () => {
+      for (const key of keys) client.invalidateQueries({ queryKey: [key] });
+    },
+  });
+}
+
+export const useCreateDowntime = () =>
+  useChange((body) => api("/downtimes", { method: "POST", body }));
+
+export const useEndDowntime = () =>
+  useChange(({ id, comment, repairSeconds }) =>
+    api(`/downtimes/${id}/end`, {
+      method: "PATCH",
+      body: { comment, repairSeconds },
+    }),
+  );
+
+export const useDeleteDowntime = () =>
+  useChange((id) => api(`/downtimes/${id}`, { method: "DELETE" }));
+
+export const useRestoreDowntime = () =>
+  useChange((id) => api(`/downtimes/${id}/restore`, { method: "PATCH" }));
+
+export const useCreateUser = () =>
+  useChange((body) => api("/users", { method: "POST", body }), ["users"]);
+
+export const useUpdateUser = () =>
+  useChange(
+    ({ id, ...body }) => api(`/users/${id}`, { method: "PATCH", body }),
+    ["users", "me"],
+  );
 
 export function useCatalogMutations(type) {
-  const qc = useQueryClient();
-  const refresh = () => {
-    qc.invalidateQueries({ queryKey: ["catalog"] });
-    qc.invalidateQueries({ queryKey: ["reference"] }); // списки у формах
-  };
-
-  const create = useMutation({
-    mutationFn: (body) => api(`/catalog/${type}`, { method: "POST", body }),
-    onSuccess: refresh,
-  });
-  const update = useMutation({
-    mutationFn: ({ id, ...body }) =>
-      api(`/catalog/${type}/${id}`, { method: "PATCH", body }),
-    onSuccess: refresh,
-  });
-  const remove = useMutation({
-    mutationFn: (id) => api(`/catalog/${type}/${id}`, { method: "DELETE" }),
-    onSuccess: refresh,
-  });
+  const keys = ["catalog", "reference", "users", ...reports];
+  const path = `/catalog/${type}`;
+  const create = useChange((body) => api(path, { method: "POST", body }), keys);
+  const update = useChange(
+    ({ id, ...body }) => api(`${path}/${id}`, { method: "PATCH", body }),
+    keys,
+  );
+  const remove = useChange(
+    (id) => api(`${path}/${id}`, { method: "DELETE" }),
+    keys,
+  );
   return { create, update, remove };
-}
-
-export function useDeleteDowntime() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id) => api(`/downtimes/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["downtimes"] });
-      qc.invalidateQueries({ queryKey: ["stats"] });
-      qc.invalidateQueries({ queryKey: ["analytics"] });
-    },
-  });
 }

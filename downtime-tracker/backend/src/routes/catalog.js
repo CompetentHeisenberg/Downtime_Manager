@@ -8,14 +8,23 @@ const router = Router();
 router.use(authenticate, requireRole("admin"));
 
 const type = z.enum(["lines", "equipment", "reasons"]);
-const id = z.coerce.number().int().positive();
+const id = z.coerce.number().int().positive().max(2147483647);
 const name = z.string().trim().min(1, "Вкажіть назву").max(100);
-const lineId = z.number().int().positive();
+const lineId = z.number().int().positive().max(2147483647);
 
-const createSchema = z.object({ name, lineId: lineId.optional() });
+const time = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Вкажіть час у форматі ГГ:ХХ");
+const extra = {
+  lineId: lineId.optional(),
+  isFailure: z.boolean().optional(),
+  workFrom: time.optional(),
+  workTo: time.optional(),
+};
+const createSchema = z.object({ name, ...extra });
 const updateSchema = z.object({
   name: name.optional(),
-  lineId: lineId.optional(),
+  ...extra,
   isActive: z.boolean().optional(),
 });
 

@@ -3,34 +3,52 @@ export function formatDuration(totalSeconds) {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   if (h > 0) return `${h} год ${m} хв`;
-  if (m > 0) return `${m} хв`;
+  if (m > 0) return s % 60 ? `${m} хв ${s % 60} с` : `${m} хв`;
   return `${s} с`;
 }
 
 export const formatDateTime = (iso) =>
   iso
     ? new Date(iso).toLocaleString("uk-UA", {
+        timeZone: "Europe/Kyiv",
         dateStyle: "short",
         timeStyle: "short",
       })
     : "—";
 
+const kyivDay = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Kyiv",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 export function toInputDate(d) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  return kyivDay.format(d);
+}
+
+export function shiftDay(day, days) {
+  const date = new Date(day + "T00:00:00Z");
+  if (!Number.isFinite(date.getTime())) return day;
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 }
 
 export function periodToParams(from, to) {
-  const p = {};
-  if (from) p.from = new Date(`${from}T00:00:00`).toISOString();
-  if (to) {
-    const d = new Date(`${to}T00:00:00`);
-    d.setDate(d.getDate() + 1);
-    p.to = d.toISOString();
-  }
-  return p;
+  const params = {};
+  if (from) params.from = from;
+  if (to) params.to = shiftDay(to, 1);
+  return params;
+}
+
+export function canEndDowntime(user, downtime) {
+  return Boolean(
+    user &&
+    downtime.isActive &&
+    !downtime.deletedAt &&
+    (["admin", "technician", "engineer"].includes(user.role) ||
+      (user.role === "line_manager" && downtime.lineId === user.lineId)),
+  );
 }
 
 export const ROLE_LABELS = {

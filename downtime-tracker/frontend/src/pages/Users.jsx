@@ -1,4 +1,7 @@
 import { useState } from "react";
+import PasswordInput from "../components/PasswordInput";
+import ActionDialog from "../components/ActionDialog";
+import QueryError from "../components/QueryError";
 import { useAuth } from "../auth/useAuth";
 import {
   useCreateUser,
@@ -19,8 +22,12 @@ const emptyForm = {
 
 export default function Users() {
   const { user: me } = useAuth();
-  const { data: reference } = useReference();
-  const { data, isLoading, isError, error } = useUsers();
+  const referenceQuery = useReference();
+  const reference = referenceQuery.data;
+  const users = useUsers();
+  const { data, isLoading } = users;
+  const [changing, setChanging] = useState(null);
+  const changeStatus = useUpdateUser();
   const create = useCreateUser();
   const update = useUpdateUser();
 
@@ -82,16 +89,11 @@ export default function Users() {
   }
 
   function toggleActive(u) {
-    const action = u.isActive ? "деактивувати" : "активувати";
-    if (
-      !window.confirm(
-        `Ви впевнені, що хочете ${action} користувача ${u.fullName}?`,
-      )
-    )
-      return;
-    update.mutate({ id: u.id, isActive: !u.isActive });
+    changeStatus.reset();
+    setChanging(u);
   }
 
+  if (referenceQuery.isError) return <QueryError query={referenceQuery} />;
   if (!reference) return <p>Завантаження…</p>;
 
   const isSelf = editingId === me.id;
@@ -125,21 +127,21 @@ export default function Users() {
             required
           />
         </label>
-        <label className={s.field}>
-          {editingId ? "Новий пароль" : "Пароль"}
-          <input
-            className={s.input}
+        <div className={s.field}>
+          <label htmlFor="new-password">
+            {editingId ? "Новий пароль" : "Пароль"}
+          </label>
+          <PasswordInput
+            id="new-password"
+            key={editingId}
             value={form.password}
             onChange={(e) => set("password", e.target.value)}
             autoComplete="new-password"
-            placeholder={
-              editingId
-                ? "Залиште порожнім, щоб не змінювати"
-                : "Мінімум 8 символів"
-            }
+            minLength={8}
+            placeholder={editingId ? "Без змін" : "Мінімум 8 символів"}
             required={!editingId}
           />
-        </label>
+        </div>
         <label className={s.field}>
           Роль
           <select
@@ -191,18 +193,11 @@ export default function Users() {
             {mutation.error.message}
           </p>
         )}
-        <p className={s.hint} style={{ width: "100%", margin: 0 }}>
-          Пароль задає адмін і передає користувачеві. Він показується відкритим,
-          щоб уникнути помилок при введенні.
-        </p>
       </form>
 
       <div className={s.card}>
         {isLoading && <p>Завантаження…</p>}
-        {isError && <p className={s.error}>{error.message}</p>}
-        {update.isError && !editingId && (
-          <p className={s.error}>{update.error.message}</p>
-        )}
+        <QueryError query={users} />
         {data && (
           <div className={s.tableWrap}>
             <table className={s.table}>
@@ -246,7 +241,7 @@ export default function Users() {
                             className={
                               u.isActive ? s.buttonSmall : s.buttonSmallNeutral
                             }
-                            disabled={update.isPending}
+                            disabled={changeStatus.isPending}
                             onClick={() => toggleActive(u)}
                           >
                             {u.isActive ? "Деактивувати" : "Активувати"}
@@ -261,6 +256,29 @@ export default function Users() {
           </div>
         )}
       </div>
+      {changing && (
+        <ActionDialog
+          title={
+            changing.isActive
+              ? "Деактивувати користувача?"
+              : "Активувати користувача?"
+          }
+          submitLabel={changing.isActive ? "Деактивувати" : "Активувати"}
+          mutation={changeStatus}
+          danger={changing.isActive}
+          onClose={() => setChanging(null)}
+          onSubmit={() =>
+            changeStatus.mutate(
+              { id: changing.id, isActive: !changing.isActive },
+              { onSuccess: () => setChanging(null) },
+            )
+          }
+        >
+          <p className={s.dialogText}>
+            {changing.fullName} · {changing.email}
+          </p>
+        </ActionDialog>
+      )}
     </div>
   );
 }

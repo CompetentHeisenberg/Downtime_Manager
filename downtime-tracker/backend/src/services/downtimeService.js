@@ -33,7 +33,7 @@ export function createDowntimeService(repo) {
       return repo.findById(id);
     },
 
-    async end(user, downtimeId, comment) {
+    async end(user, downtimeId, comment, repairSeconds) {
       const downtime = await repo.findById(downtimeId);
       if (!downtime) throw new AppError(404, "Простій не знайдено");
 
@@ -43,11 +43,20 @@ export function createDowntimeService(repo) {
         "Можна завершувати простої лише своєї лінії",
       );
 
+      if (repairSeconds != null && !downtime.isFailure)
+        throw new AppError(
+          400,
+          "Час ремонту можна ввести лише для відмови обладнання",
+        );
+
       const closed = await repo.close({
+        repairSeconds: repairSeconds ?? null,
         id: downtimeId,
         closedBy: user.id,
         comment: comment || null,
       });
+      if (closed === "invalid_duration")
+        throw new AppError(400, "Час ремонту не може перевищувати час простою");
       if (!closed) throw new AppError(409, "Простій уже завершено");
 
       return repo.findById(downtimeId);
@@ -57,9 +66,20 @@ export function createDowntimeService(repo) {
       const { items, total } = await repo.list(filters);
       return { items, total, page: filters.page, limit: filters.limit };
     },
-    async remove(downtimeId) {
-      if (!(await repo.remove(downtimeId)))
+    async remove(downtimeId, actorId) {
+      if (!(await repo.remove(downtimeId, actorId)))
         throw new AppError(404, "Простій не знайдено");
+    },
+
+    async restore(downtimeId) {
+      const result = await repo.restore(downtimeId);
+      if (result === "overlap")
+        throw new AppError(
+          409,
+          "Час простою перетинається з іншим записом цього обладнання",
+        );
+      if (result === "missing")
+        throw new AppError(404, "Запису немає в архіві");
     },
   };
 }
