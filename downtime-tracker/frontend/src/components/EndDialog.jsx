@@ -42,6 +42,11 @@ export default function EndDialog({ downtime, onClose }) {
           <Duration downtime={downtime} />
         </dd>
       </dl>
+      {downtime.requestId && (
+        <p className={s.hint}>
+          Заявку №{downtime.requestId} буде закрито разом із простоєм.
+        </p>
+      )}
       {downtime.isFailure && (
         <label className={s.field}>
           Фактичний час ремонту, хв

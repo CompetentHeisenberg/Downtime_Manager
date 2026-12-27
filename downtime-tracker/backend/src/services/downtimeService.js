@@ -33,6 +33,28 @@ export function createDowntimeService(repo) {
       return repo.findById(id);
     },
 
+    async changeRepair(user, id, accept) {
+      const downtime = await repo.findById(id);
+      if (!downtime) throw new AppError(404, "Простій не знайдено");
+      assertOwnLine(
+        user,
+        downtime.lineId,
+        "Можна створювати заявки лише для своєї лінії",
+      );
+      if (!downtime.isFailure)
+        throw new AppError(
+          400,
+          "Заявка на ремонт доступна лише для відмови обладнання",
+        );
+      const request = await repo.changeRepair(id, user.id, accept);
+      if (!request)
+        throw new AppError(
+          409,
+          "Стан заявки або простою змінився. Оновіть сторінку.",
+        );
+      return request;
+    },
+
     async end(user, downtimeId, comment, repairSeconds) {
       const downtime = await repo.findById(downtimeId);
       if (!downtime) throw new AppError(404, "Простій не знайдено");

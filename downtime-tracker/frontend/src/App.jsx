@@ -4,6 +4,8 @@ import { useAuth } from "./auth/useAuth";
 import QueryError from "./components/QueryError";
 import Layout from "./components/Layout";
 import Login from "./pages/Login";
+import Dashboard from "./pages/Dashboard";
+import Anomalies from "./pages/Anomalies";
 import Downtimes from "./pages/Downtimes";
 import Users from "./pages/Users";
 import Catalog from "./pages/Catalog";
@@ -31,7 +33,10 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route element={<Protected />}>
-        <Route path="/" element={<Downtimes />} />
+        <Route path="/" element={<Dashboard />} />
+        <Route path="/equipment/:id" element={<Dashboard />} />
+        <Route path="/downtimes" element={<Downtimes />} />
+        <Route path="/anomalies" element={<Anomalies />} />
         <Route
           path="/stats"
           element={

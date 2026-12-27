@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useState } from "react";
 import { useAuth } from "../auth/useAuth";
 import {
@@ -332,7 +333,17 @@ export default function Downtimes() {
                 <tbody>
                   {data.items.map((d) => (
                     <tr key={d.id}>
-                      <td className={s.cellWrap}>{d.equipmentName}</td>
+                      <td className={s.cellWrap}>
+                        <Link
+                          className={s.link}
+                          to={"/equipment/" + d.equipmentId}
+                        >
+                          {d.equipmentName}
+                        </Link>
+                        {d.requestId && (
+                          <div className={s.muted}>Заявка №{d.requestId}</div>
+                        )}
+                      </td>
                       <td>{d.lineName}</td>
                       <td className={s.cellWrap}>{d.reasonName}</td>
                       <td>{formatDateTime(d.startedAt)}</td>

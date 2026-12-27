@@ -119,6 +119,7 @@ export const statsRepository = {
     ]);
     return {
       operatingSeconds: rows[0].operating_seconds,
+      scheduledSeconds: rows[0].scheduled_seconds,
       failureCount: rows[0].failure_count,
     };
   },

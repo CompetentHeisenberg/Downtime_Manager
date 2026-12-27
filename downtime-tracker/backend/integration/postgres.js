@@ -267,5 +267,122 @@ test("overnight shift and short Kyiv daylight-saving day", async () => {
     body: { workFrom: "22:00", workTo: "06:00" },
   });
   const data = await request("/stats?from=2025-03-30&to=2025-03-31");
+  assert.equal(data.scheduledSeconds, (23 + 7) * 3600);
   assert.equal(data.operatingSeconds, (23 + 7) * 3600);
+});
+
+test("Огляд виробництва, права на ремонт, закриття та архівування заявки", async () => {
+  await request("/dashboard", { cookie: "", status: 401 });
+  await request("/dashboard?days=500", { status: 400 });
+  await request("/analytics?sensitivity=bad", { status: 400 });
+  await request("/dashboard?equipmentId=99999", { status: 404 });
+  const path = "/dashboard?days=7&equipmentId=" + machine.id;
+  const overview = await request(path);
+  assert.equal(overview.summary.running, 1);
+  assert.equal(overview.summary.availability, 100);
+  assert.equal(overview.trend.length, 7);
+  const register = async (equipmentId, reasonId) =>
+    request("/downtimes", {
+      method: "POST",
+      status: 201,
+      body: { equipmentId, reasonId },
+    });
+  const plannedStop = await register(machine.id, planned.id);
+  await request("/downtimes/" + plannedStop.id + "/repair", {
+    method: "POST",
+    status: 400,
+  });
+  await request("/downtimes/" + plannedStop.id + "/end", { method: "PATCH" });
+  const foreign = await register(other.id, failure.id);
+  await request("/downtimes/" + foreign.id + "/repair", {
+    method: "POST",
+    cookie: manager,
+    status: 403,
+  });
+  await request("/downtimes/" + foreign.id + "/end", { method: "PATCH" });
+  const stop = await register(machine.id, failure.id);
+  const root = "/downtimes/" + stop.id;
+  await query(
+    "UPDATE downtimes SET started_at=now()-interval '70 min' WHERE id=$1",
+    [stop.id],
+  );
+  const before = await request(path);
+  assert.equal(before.summary.critical.length, 1);
+  assert.ok(before.summary.availability < 100);
+  assert.equal(before.summary.requests, 0);
+  await request(root + "/repair", {
+    method: "POST",
+    cookie: manager,
+    status: 201,
+  });
+  await request(root + "/repair", { method: "POST", status: 409 });
+  await request(root + "/repair/accept", {
+    method: "PATCH",
+    cookie: manager,
+    status: 403,
+  });
+  await request(root + "/repair/accept", { method: "PATCH", cookie: engineer });
+  await request(root + "/repair/accept", { method: "PATCH", status: 409 });
+  const during = await request(path);
+  assert.equal(during.summary.requests, 1);
+  assert.equal(during.summary.repairing, 1);
+  assert.equal(during.lines[0].machines[0].stop.assignee, "engineer");
+  assert.equal(during.events[0].kind, "accept");
+  const closed = await request(root + "/end", { method: "PATCH" });
+  assert.equal(closed.requestId, during.lines[0].machines[0].stop.requestId);
+  await request(root + "/repair", { method: "POST", status: 409 });
+  const after = await request(path);
+  assert.equal(after.events[0].kind, "close");
+  assert.equal(after.summary.requests, 0);
+  assert.equal(after.summary.running, 1);
+  await request(root, { method: "DELETE", status: 204 });
+  assert.ok(
+    !(await request(path)).events.some((event) => event.id === stop.id),
+  );
+});
+
+test("Поріг за причиною збігається в огляді та деталях без сторонніх записів у звіті", async () => {
+  const cause = await create("reasons", { name: "Контроль", isFailure: true });
+  await query(
+    `INSERT INTO downtimes (equipment_id,reason_id,started_at,ended_at,created_by,closed_by)
+   SELECT $1,$2,now()-n*interval '1 day',now()-n*interval '1 day'+interval '10 minutes',1,1
+   FROM generate_series(1,6) n`,
+    [other.id, cause.id],
+  );
+  const stop = await request("/downtimes", {
+    method: "POST",
+    body: { equipmentId: machine.id, reasonId: cause.id },
+    status: 201,
+  });
+  await query(
+    "UPDATE downtimes SET started_at=now()-interval '32 minutes' WHERE id=$1",
+    [stop.id],
+  );
+  const report = await request(
+    "/analytics?equipmentId=" + machine.id + "&reasonId=" + cause.id,
+  );
+  assert.equal(report.baselines.length, 1);
+  assert.equal(report.analysis.checked, 1);
+  assert.equal(report.ranking.length, 0);
+  assert.equal(report.anomalies[0].baseline, "reason");
+  assert.equal(report.anomalies[0].sampleSize, 6);
+  assert.equal(report.anomalies[0].limitSeconds, 900);
+  const global = await request("/dashboard");
+  const local = await request("/dashboard?equipmentId=" + machine.id);
+  for (const data of [global, local]) {
+    assert.equal(data.trend.length, 90);
+    assert.equal(data.topAnomaly.id, stop.id);
+    assert.equal(
+      data.topAnomaly.limitSeconds,
+      report.anomalies[0].limitSeconds,
+    );
+    assert.ok(
+      data.summary.critical.some((c) => c.id === stop.id && c.statistical),
+    );
+  }
+  await request("/downtimes/" + stop.id, { method: "DELETE", status: 204 });
+  assert.equal(
+    (await request("/analytics?reasonId=" + cause.id)).anomalies.length,
+    0,
+  );
 });

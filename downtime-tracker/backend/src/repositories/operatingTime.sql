@@ -27,7 +27,7 @@ WITH bounds AS (
     ) local_shift
    WHERE work_from <> work_to GROUP BY id
 ), per_machine AS (
-  SELECT s.id, s.hours - COALESCE(
+  SELECT s.id, s.hours AS scheduled, s.hours - COALESCE(
            range_agg(tstzrange(d.started_at, d.ended_at, '[)'))
              FILTER (WHERE d.id IS NOT NULL), '{}'::tstzmultirange
          ) AS uptime,
@@ -40,6 +40,8 @@ WITH bounds AS (
    GROUP BY s.id, s.hours
 )
 SELECT COALESCE(SUM(failures), 0)::int AS failure_count,
+       COALESCE(ROUND(SUM((SELECT SUM(EXTRACT(EPOCH FROM upper(t) - lower(t)))
+                            FROM unnest(scheduled) t))), 0)::float8 AS scheduled_seconds,
        COALESCE(ROUND(SUM((SELECT SUM(EXTRACT(EPOCH FROM upper(t) - lower(t)))
                             FROM unnest(uptime) t))), 0)::float8 AS operating_seconds
   FROM per_machine;

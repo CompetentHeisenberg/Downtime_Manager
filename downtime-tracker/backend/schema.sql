@@ -71,6 +71,16 @@ ALTER TABLE downtimes
        repair_seconds <= EXTRACT(EPOCH FROM ended_at - started_at))
     );
 
+CREATE TABLE IF NOT EXISTS repair_requests (
+  id bigserial PRIMARY KEY,
+  downtime_id bigint NOT NULL UNIQUE REFERENCES downtimes(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  created_by integer NOT NULL REFERENCES users(id),
+  accepted_at timestamptz,
+  accepted_by integer REFERENCES users(id),
+  CONSTRAINT repair_accepted_consistency CHECK ((accepted_at IS NULL) = (accepted_by IS NULL))
+);
+
 CREATE UNIQUE INDEX IF NOT EXISTS downtimes_one_live_per_equipment
   ON downtimes (equipment_id) WHERE ended_at IS NULL AND deleted_at IS NULL;
 DROP INDEX IF EXISTS downtimes_one_active_per_equipment;

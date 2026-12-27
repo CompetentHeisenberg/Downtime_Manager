@@ -17,68 +17,133 @@ const percentile = (sorted, p) => {
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
 };
 
-export function detectAnomalies(
-  downtimes,
-  { minSamples = 5, iqrK = 1.5, minRatio = 1.5 } = {},
-) {
-  const finished = downtimes.filter((d) => !d.isActive);
-  const byPair = groupBy(finished, (d) => `${d.equipmentId}:${d.reasonId}`);
-  const byReason = groupBy(finished, (d) => String(d.reasonId));
+export const profiles = {
+  sensitive: { iqrK: 1, minRatio: 1.25 },
+  standard: { iqrK: 1.5, minRatio: 1.5 },
+  strict: { iqrK: 2.5, minRatio: 2 },
+};
 
-  const summaries = new Map();
-  const result = [];
-  for (const d of downtimes) {
-    const pair = byPair.get(`${d.equipmentId}:${d.reasonId}`) ?? [];
-    const reason = byReason.get(String(d.reasonId)) ?? [];
+const pairKey = (d) => `${d.equipmentId}:${d.reasonId}`;
 
-    let group;
-    let baseline;
-    if (pair.length >= minSamples) {
-      group = pair;
-      baseline = "equipment_reason";
-    } else if (reason.length >= minSamples) {
-      group = reason;
-      baseline = "reason";
-    } else {
-      continue;
-    }
+function getBounds(group, { iqrK, minRatio }) {
+  const sorted = group.map((d) => d.durationSeconds).sort((a, b) => a - b);
+  const q1 = percentile(sorted, 0.25);
+  const q3 = percentile(sorted, 0.75);
+  const medianSeconds = percentile(sorted, 0.5);
+  if (medianSeconds <= 0) return null;
+  const thresholdSeconds = q3 + iqrK * (q3 - q1);
+  const ratioFloorSeconds = medianSeconds * minRatio;
+  const limitSeconds = Math.max(thresholdSeconds, ratioFloorSeconds);
+  return {
+    q1,
+    q3,
+    medianSeconds,
+    thresholdSeconds,
+    ratioFloorSeconds,
+    limitSeconds,
+    highSeconds: limitSeconds * 1.5,
+    criticalSeconds: limitSeconds * 2,
+  };
+}
 
-    if (!summaries.has(group)) {
-      const sorted = group.map((x) => x.durationSeconds).sort((a, b) => a - b);
-      const q1 = percentile(sorted, 0.25);
-      const q3 = percentile(sorted, 0.75);
-      summaries.set(group, {
-        median: percentile(sorted, 0.5),
-        threshold: q3 + iqrK * (q3 - q1),
-      });
-    }
-    const { median, threshold } = summaries.get(group);
+function analyze(history, selected, inPeriod, { minSamples = 5, ...settings }) {
+  const finished = history.filter((d) => !d.isActive);
+  const pairs = groupBy(finished, pairKey);
+  const reasons = groupBy(finished, (d) => d.reasonId);
+  const bounds = new Map();
+  const profilesByPair = new Map();
+  const anomalies = [];
+  const watch = [];
+  let insufficient = 0;
+  let checked = 0;
 
-    if (
-      median > 0 &&
-      d.durationSeconds > threshold &&
-      d.durationSeconds >= median * minRatio
-    ) {
-      result.push({
-        id: d.id,
+  for (const d of selected) {
+    const key = pairKey(d);
+    if (!profilesByPair.has(key)) {
+      const pair = pairs.get(key) ?? [];
+      const usePair = pair.length >= minSamples;
+      const group = usePair ? pair : (reasons.get(d.reasonId) ?? []);
+      if (!bounds.has(group)) {
+        bounds.set(
+          group,
+          group.length >= minSamples ? getBounds(group, settings) : null,
+        );
+      }
+      profilesByPair.set(key, {
         equipmentId: d.equipmentId,
         equipmentName: d.equipmentName,
-        lineId: d.lineId,
         lineName: d.lineName,
-        startedAt: d.startedAt,
+        reasonId: d.reasonId,
         reasonName: d.reasonName,
-        isActive: d.isActive,
-        isFailure: d.isFailure,
-        endedAt: d.endedAt,
-        durationSeconds: d.durationSeconds,
-        medianSeconds: Math.round(median),
-        thresholdSeconds: Math.round(threshold),
-        ratio: Math.round((d.durationSeconds / median) * 10) / 10,
-        baseline,
+        baseline: usePair ? "equipment_reason" : "reason",
+        sampleSize: group.length,
+        ...bounds.get(group),
       });
     }
+    if (!inPeriod(d)) continue;
+    const profile = profilesByPair.get(key);
+    if (!profile.limitSeconds) {
+      insufficient++;
+      continue;
+    }
+    checked++;
+    const seconds = d.durationSeconds;
+    if (
+      seconds <= profile.thresholdSeconds ||
+      seconds < profile.ratioFloorSeconds
+    ) {
+      if (d.isActive)
+        watch.push({
+          ...d,
+          ...profile,
+          remainingSeconds: profile.limitSeconds - seconds,
+        });
+      continue;
+    }
+    const severity =
+      seconds >= profile.criticalSeconds
+        ? "critical"
+        : seconds >= profile.highSeconds
+          ? "high"
+          : "warning";
+    anomalies.push({
+      ...d,
+      ...profile,
+      severity,
+      ratio: Math.round((seconds / profile.medianSeconds) * 10) / 10,
+      excessSeconds: seconds - profile.limitSeconds,
+    });
   }
-  return result.sort((a, b) => b.ratio - a.ratio);
+  const repeats = groupBy(anomalies, pairKey);
+  for (const a of anomalies) a.occurrences = repeats.get(pairKey(a)).length;
+
+  return {
+    anomalies: anomalies.sort((a, b) => b.ratio - a.ratio),
+    watch: watch.sort((a, b) => a.remainingSeconds - b.remainingSeconds),
+    baselines: [...profilesByPair.values()].sort(
+      (a, b) =>
+        Number(Boolean(b.limitSeconds)) - Number(Boolean(a.limitSeconds)) ||
+        b.sampleSize - a.sampleSize ||
+        a.equipmentId - b.equipmentId ||
+        a.reasonId - b.reasonId,
+    ),
+    analysis: {
+      ...settings,
+      minSamples,
+      checked,
+      insufficient,
+      active: anomalies.filter((a) => a.isActive).length,
+      critical: anomalies.filter((a) => a.severity === "critical").length,
+      excessSeconds: anomalies.reduce((sum, a) => sum + a.excessSeconds, 0),
+    },
+  };
+}
+
+export function detectAnomalies(downtimes, options = {}) {
+  return analyze(downtimes, downtimes, () => true, {
+    ...profiles.standard,
+    ...options,
+  }).anomalies;
 }
 
 export function rankEquipment(finished) {
@@ -119,20 +184,25 @@ export function rankEquipment(finished) {
 
 export function createAnalyticsService(repo) {
   return {
-    async getReport({ from, to, ...scope } = {}) {
-      const all = await repo.findAll(scope);
+    async getReport({ from, to, sensitivity = "standard", ...scope } = {}) {
+      const history = await repo.findAll(scope, { includePeers: true });
+      const all = history.filter(
+        (d) =>
+          (!scope.lineId || d.lineId === scope.lineId) &&
+          (!scope.equipmentId || d.equipmentId === scope.equipmentId),
+      );
       const now = new Date();
       const inPeriod = (d) =>
         d.isActive
           ? (!to || d.startedAt < to) && (!from || from <= now)
           : (!from || d.endedAt >= from) && (!to || d.endedAt < to);
 
-      const anomalies = detectAnomalies(all).filter(inPeriod);
+      const result = analyze(history, all, inPeriod, profiles[sensitivity]);
       const ranking = rankEquipment(
         all.filter((d) => !d.isActive && inPeriod(d)),
       );
 
-      return { anomalies, ranking };
+      return { ...result, ranking };
     },
   };
 }

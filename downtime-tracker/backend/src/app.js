@@ -5,6 +5,7 @@ import { query } from "./db.js";
 import authRoutes from "./routes/auth.js";
 import referenceRoutes from "./routes/reference.js";
 import downtimeRoutes from "./routes/downtimes.js";
+import dashboardRoutes from "./routes/dashboard.js";
 import statsRoutes from "./routes/stats.js";
 import userRoutes from "./routes/users.js";
 import analyticsRoutes from "./routes/analytics.js";
@@ -19,6 +20,7 @@ app.use("/api", (req, res, next) => {
 });
 app.use(express.json());
 app.use(cookieParser());
+app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/stats", statsRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/analytics", analyticsRoutes);

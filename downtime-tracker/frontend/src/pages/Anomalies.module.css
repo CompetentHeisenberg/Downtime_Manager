@@ -1,0 +1,230 @@
+.filters {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 10px;
+}
+.reset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  flex-direction: column;
+}
+.filters .reset button {
+  padding: 4px 0;
+  white-space: nowrap;
+}
+@media (max-width: 670px) {
+  .reset {
+    flex-direction: row;
+    grid-column: 1 / -1;
+  }
+}
+.filters button {
+  font-size: 13px;
+}
+.filters label,
+.stack label {
+  display: grid;
+  gap: 6px;
+  color: var(--soft);
+  font-size: 12px;
+  min-width: 0;
+}
+.filters input,
+.filters select,
+.stack input,
+.stack select {
+  width: 100%;
+  height: 38px;
+  margin: 0;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+.stack input[type="range"] {
+  height: 18px;
+  cursor: pointer;
+}
+.numbers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 12px;
+}
+.numbers > div {
+  padding-left: 14px;
+  border-left: 2px solid var(--tone);
+}
+.numbers span {
+  font-size: 13px;
+  color: var(--soft);
+}
+.numbers strong {
+  font-weight: 550;
+  font-size: clamp(22px, 2vw, 29px);
+  display: block;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.math {
+  color: var(--soft);
+  font-size: 13px;
+  line-height: 1.65;
+  max-width: 95ch;
+}
+.math summary {
+  cursor: pointer;
+  color: var(--amber);
+  font-size: 13px;
+}
+.math p {
+  margin: 10px 0;
+}
+.split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
+  align-items: center;
+  margin-top: 20px;
+}
+.stack,
+.comparison {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.level {
+  color: var(--tone);
+  font-size: 12px;
+  font-weight: 550;
+  background: color-mix(in srgb, var(--tone) 11%, transparent);
+  padding: 4px 10px;
+  border-radius: 5px;
+}
+.comparison > div {
+  display: grid;
+  grid-template-columns: 80px 1fr minmax(90px, auto);
+  gap: 12px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--soft);
+}
+.comparison strong {
+  color: var(--tone);
+  font-weight: 500;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.track {
+  height: 8px;
+  background: var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.track > div {
+  height: 100%;
+  background: var(--tone);
+  border-radius: inherit;
+}
+.amount {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 12px 0 4px;
+  font-size: 14px;
+  color: var(--tone);
+}
+.amount strong {
+  font-size: 25px;
+  font-weight: 550;
+  color: var(--text);
+}
+.reason {
+  font-size: 14px;
+  color: var(--soft);
+}
+.split + p.advice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: var(--field);
+  padding: 12px 14px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 18px 0 14px;
+}
+.advice svg {
+  color: var(--amber);
+  margin-top: 2px;
+}
+.watch {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: center;
+  gap: 16px;
+  font-size: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+.watch:hover strong {
+  color: var(--amber);
+}
+@media (max-width: 1390px) {
+  .filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  }
+  .filters label:nth-child(4) {
+    grid-column-start: 1;
+  }
+}
+@media (max-width: 1020px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .numbers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 670px) {
+  .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .filters label:nth-child(4) {
+    grid-column-start: auto;
+  }
+  .filters button {
+    padding: 0;
+  }
+  .comparison > div {
+    grid-template-columns: 68px 1fr minmax(76px, auto);
+    gap: 8px;
+    font-size: 12px;
+  }
+  .numbers {
+    gap: 12px;
+  }
+  .numbers > div {
+    padding-left: 10px;
+  }
+  .numbers span {
+    font-size: 12px;
+  }
+  .numbers strong {
+    font-size: 20px;
+  }
+  .watch {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .watch svg {
+    display: none;
+  }
+}

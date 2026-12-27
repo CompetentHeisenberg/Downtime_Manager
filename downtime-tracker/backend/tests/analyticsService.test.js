@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   detectAnomalies,
+  createAnalyticsService,
   rankEquipment,
 } from "../src/services/analyticsService.js";
 
@@ -48,4 +49,45 @@ test("рейтинг враховує і кількість, і триваліс
   assert.equal(ranking[0].rank, 1);
   assert.equal(ranking[0].score, 67);
   assert.equal(ranking[1].score, 65);
+});
+test("Чутливість, повтори, критичність та контроль активних простоїв", async () => {
+  const history = [10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 14, 40].map((m) =>
+    dt(m),
+  );
+  const service = createAnalyticsService({
+    findAll: async () => [
+      ...history,
+      dt(25, { isActive: true }),
+      dt(9, { isActive: true, equipmentId: 2 }),
+      dt(60, { reasonId: 3 }),
+    ],
+  });
+  const result = await service.getReport();
+  assert.equal(result.analysis.checked, 14);
+  assert.equal(result.analysis.insufficient, 1);
+  assert.equal(result.analysis.active, 1);
+  assert.equal(result.analysis.critical, 1);
+  assert.equal(result.analysis.excessSeconds, 35 * 60);
+  assert.equal(result.watch[0].remainingSeconds, 6 * 60);
+  assert.equal(result.watch[0].baseline, "reason");
+  assert.deepEqual(
+    result.anomalies.map((a) => [
+      a.severity,
+      a.occurrences,
+      a.sampleSize,
+      a.limitSeconds,
+    ]),
+    [
+      ["critical", 2, 12, 900],
+      ["high", 2, 12, 900],
+    ],
+  );
+  assert.equal(
+    (await service.getReport({ sensitivity: "sensitive" })).anomalies.length,
+    3,
+  );
+  assert.equal(
+    (await service.getReport({ sensitivity: "strict" })).anomalies[1].severity,
+    "warning",
+  );
 });

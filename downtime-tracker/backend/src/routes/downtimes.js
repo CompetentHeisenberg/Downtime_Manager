@@ -35,6 +35,24 @@ router.post("/", requireRole("line_manager", "admin"), async (req, res) => {
   res.status(201).json(await downtimeService.register(req.user, parsed.data));
 });
 
+const repairAction = (accept) => async (req, res) => {
+  const parsed = downtimeId.safeParse(req.params.id);
+  if (!parsed.success) return res.status(400).json({ error: "Невірний id" });
+  const request = await downtimeService.changeRepair(
+    req.user,
+    parsed.data,
+    accept,
+  );
+  res.status(accept ? 200 : 201).json(request);
+};
+
+router.post("/:id/repair", repairAction(false));
+router.patch(
+  "/:id/repair/accept",
+  requireRole("admin", "technician", "engineer"),
+  repairAction(true),
+);
+
 router.patch("/:id/end", async (req, res) => {
   const idParsed = downtimeId.safeParse(req.params.id);
   const bodyParsed = endSchema.safeParse(req.body ?? {});

@@ -4,8 +4,9 @@ const selectFrom = (source = "downtimes_view") => `
   SELECT id, equipment_id, equipment_name, line_id, line_name,
          reason_id, reason_name, is_failure, started_at, ended_at, is_active,
          ROUND(EXTRACT(EPOCH FROM duration))::float8 AS duration_seconds,
-         comment, created_by, closed_by, deleted_at, repair_seconds
-  FROM ${source}`;
+         comment, created_by, closed_by, deleted_at, repair_seconds,
+         (SELECT rr.id FROM repair_requests rr WHERE rr.downtime_id = d.id) AS request_id
+  FROM ${source} d`;
 
 const toDowntime = (r) => ({
   id: r.id,
@@ -25,6 +26,8 @@ const toDowntime = (r) => ({
   deletedAt: r.deleted_at,
   isFailure: r.is_failure,
   repairSeconds: r.repair_seconds,
+  requestId: r.request_id,
+  acceptedAt: r.accepted_at,
 });
 
 export const downtimeRepository = {
@@ -61,6 +64,21 @@ export const downtimeRepository = {
       if (err.code === "23505") return null;
       throw err;
     }
+  },
+
+  async changeRepair(id, actorId, accept) {
+    const eligible = `WITH eligible AS (
+      SELECT d.id FROM downtimes d JOIN downtime_reasons r ON d.reason_id = r.id
+      WHERE d.id = $1 AND d.ended_at IS NULL AND d.deleted_at IS NULL AND r.is_failure
+      FOR UPDATE OF d
+    )`;
+    const statement = accept
+      ? `UPDATE repair_requests SET accepted_at = now(), accepted_by = $2
+           WHERE downtime_id IN (SELECT id FROM eligible) AND accepted_at IS NULL RETURNING id`
+      : `INSERT INTO repair_requests (downtime_id, created_by)
+           SELECT id, $2 FROM eligible ON CONFLICT (downtime_id) DO NOTHING RETURNING id`;
+    const result = await query(eligible + " " + statement, [id, actorId]);
+    return result.rows[0];
   },
 
   async close({ id, closedBy, comment, repairSeconds }) {
@@ -113,16 +131,25 @@ export const downtimeRepository = {
     return { items: rows.map(toDowntime), total: total.rows[0].n };
   },
 
-  async findAll({ lineId, equipmentId, reasonId } = {}) {
+  async findAll(
+    { lineId, equipmentId, reasonId } = {},
+    { includePeers = false } = {},
+  ) {
     const { rows } = await query(
-      `SELECT id, equipment_id, equipment_name, line_id, line_name,
+      `SELECT d.id, equipment_id, equipment_name, line_id, line_name,
               reason_id, reason_name, is_failure, started_at, ended_at, is_active,
-              EXTRACT(EPOCH FROM duration)::float8 AS duration_seconds
-         FROM downtimes_view
+              EXTRACT(EPOCH FROM duration)::float8 AS duration_seconds,
+              r.id AS request_id, r.accepted_at
+         FROM downtimes_view d
+         LEFT JOIN repair_requests r ON r.downtime_id = d.id AND d.is_active
         WHERE ($1::int IS NULL OR line_id = $1)
           AND ($2::int IS NULL OR equipment_id = $2)
           AND ($3::int IS NULL OR reason_id = $3)`,
-      [lineId, equipmentId, reasonId],
+      [
+        includePeers ? null : lineId,
+        includePeers ? null : equipmentId,
+        reasonId,
+      ],
     );
     return rows.map(toDowntime);
   },

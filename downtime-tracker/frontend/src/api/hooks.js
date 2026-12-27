@@ -18,6 +18,7 @@ function useReport(name, params, { enabled = true } = {}) {
   });
 }
 
+export const useDashboard = (params) => useReport("dashboard", params);
 export const useDowntimes = (params, options) =>
   useReport("downtimes", params, options);
 export const useStats = (params, options) =>
@@ -44,7 +45,7 @@ export const useCatalog = () =>
     refetchInterval: 60000,
   });
 
-const reports = ["downtimes", "stats", "analytics"];
+const reports = ["downtimes", "stats", "analytics", "dashboard"];
 function useChange(mutationFn, keys = reports) {
   const client = useQueryClient();
   return useMutation({
@@ -57,6 +58,13 @@ function useChange(mutationFn, keys = reports) {
 
 export const useCreateDowntime = () =>
   useChange((body) => api("/downtimes", { method: "POST", body }));
+
+export const useRepair = () =>
+  useChange(({ id, accept }) =>
+    api(`/downtimes/${id}/repair${accept ? "/accept" : ""}`, {
+      method: accept ? "PATCH" : "POST",
+    }),
+  );
 
 export const useEndDowntime = () =>
   useChange(({ id, comment, repairSeconds }) =>
